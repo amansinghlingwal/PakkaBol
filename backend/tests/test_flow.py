@@ -1,0 +1,312 @@
+"""End-to-end via FastAPI TestClient on a temp DB."""
+
+import sqlite3
+import urllib.parse
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.engine import DEMO_PRESETS
+from backend.main import create_app
+from backend.render import format_inr, to_hindi_words, to_roman_words
+from backend.store import GENESIS_HASH, compute_hash
+
+TODAY = "2026-11-27T10:00:00+05:30"
+OFFLINE_LABEL = "Running in Offline Deterministic Mode (Optional LLM key not set)"
+
+V1_STATE = {
+    "client_name": "Ramesh ji",
+    "work_items": [
+        {"item": "Poore ghar ki wiring", "status": "added", "delta_amount": 0},
+        {"item": "3 fan fitting", "status": "added", "delta_amount": 0},
+    ],
+    "previous_total": None, "current_total": 15000, "advance_due": 5000,
+    "deadline": "", "missing_fields": ["deadline"],
+}
+V2_STATE = {
+    "client_name": "Ramesh ji",
+    "work_items": [
+        {"item": "Poore ghar ki wiring", "status": "unchanged", "delta_amount": 0},
+        {"item": "3 fan fitting", "status": "unchanged", "delta_amount": 0},
+        {"item": "Balcony ki wiring", "status": "added", "delta_amount": 3500},
+    ],
+    "previous_total": 15000, "current_total": 18500, "advance_due": 5000,
+    "deadline": "", "missing_fields": ["deadline"],
+}
+V2R1_STATE = {
+    **V2_STATE,
+    "work_items": [
+        {"item": "Poore ghar ki wiring", "status": "unchanged", "delta_amount": 0},
+        {"item": "3 fan fitting", "status": "unchanged", "delta_amount": 0},
+        {"item": "Balcony ki wiring", "status": "added", "delta_amount": 3000},
+    ],
+    "current_total": 18000,
+}
+
+
+@pytest.fixture()
+def db_path(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    return str(tmp_path / "test.db")
+
+
+@pytest.fixture()
+def client(db_path):
+    with TestClient(create_app(db_path)) as c:
+        yield c
+
+
+def post(client, transcript, deal_id=None, **extra):
+    r = client.post("/api/parse-commitment",
+                    json={"transcript": transcript, "deal_id": deal_id, "today": TODAY, **extra})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def preset(n):
+    return DEMO_PRESETS[n]["transcript"]
+
+
+def verify_chain(db_path, deal_id):
+    conn = sqlite3.connect(db_path)
+    rows = conn.execute("SELECT state_json, aux_json, prev_hash, hash FROM events "
+                        "WHERE deal_id = ? ORDER BY id", (deal_id,)).fetchall()
+    conn.close()
+    import json
+    prev = GENESIS_HASH
+    for state_json, aux_json, prev_hash, digest in rows:
+        assert prev_hash == prev
+        assert compute_hash(prev, json.loads(state_json), json.loads(aux_json)) == digest
+        prev = digest
+    return len(rows)
+
+
+def test_health_offline_label(client):
+    r = client.get("/api/health").json()
+    assert r == {"status": "ok", "mode": "offline_deterministic", "mode_label": OFFLINE_LABEL}
+
+
+def test_demo_presets(client):
+    r = client.get("/api/demo").json()
+    assert [p["label_hi"] for p in r] == ["① Pehla Quote", "② Kaam Badha", "③ Rate Sudhaar"]
+    assert r[2]["transcript"] == "Nahi, total 18,000 kar do."
+
+
+def test_three_presets_undo_redo_export_and_chain(client, db_path):
+    # ① Initial quote
+    r1 = post(client, preset(0))
+    deal = r1["deal_id"]
+    assert deal.startswith("d_") and len(deal) == 8
+    assert (r1["intent"], r1["version"], r1["revision"]) == ("new_deal", 1, 0)
+    assert r1["parser_mode"] == "offline_deterministic"
+    assert r1["state"] == V1_STATE
+    assert r1["aux"]["advance_due_by"]["display"] == "Sun, 29 Nov 2026"
+    assert r1["baseline"] is None and r1["changes"] == []
+    assert r1["export"]["ref"].startswith("PB-")
+
+    # ② Mid-job scope addition
+    r2 = post(client, preset(1), deal)
+    assert r2["deal_id"] == deal
+    assert (r2["intent"], r2["version"], r2["revision"]) == ("scope_change", 2, 0)
+    assert r2["state"] == V2_STATE
+    assert r2["aux"]["advance_due_by"]["display"] == "Sat, 28 Nov 2026, shaam"
+    assert r2["aux"]["item_amount_derived"] == {"Balcony ki wiring": True}
+    assert r2["baseline"] == V1_STATE
+    assert {"field": "current_total", "old": 15000, "new": 18500} in r2["changes"]
+    assert {"field": "advance_due_by", "old": "Sun, 29 Nov 2026",
+            "new": "Sat, 28 Nov 2026, shaam"} in r2["changes"]
+    assert r2["warnings"] == []
+    receipt2 = r2["export"]["receipt_text"]
+    assert "• Balcony ki wiring / बालकनी की वायरिंग — ➕ ₹3,500 (naya / new)" in receipt2
+    assert "Kul / कुल: ~₹15,000~ → *₹18,500*" in receipt2
+
+    # ③ Voice price correction
+    r3 = post(client, preset(2), deal)
+    assert (r3["intent"], r3["version"], r3["revision"]) == ("patch", 2, 1)
+    assert r3["state"] == V2R1_STATE
+    assert r3["aux"]["advance_due_by"]["display"] == "Sat, 28 Nov 2026, shaam"
+    assert r3["baseline"] == V1_STATE
+    assert "Kul / कुल: ~₹15,000~ → *₹18,000*" in r3["export"]["receipt_text"]
+    rb = r3["readback"]
+    assert "अठारह हज़ार" in rb["tts_text"] and "atharah hazaar" in rb["display_text"]
+    assert len(rb["tts_text"].split()) <= 35
+    assert rb["tts_text"].endswith("क्या यह सही है?")
+    assert r3["can_undo"] and not r3["can_redo"]
+
+    # Undo: V2/r1 -> V2/r0 -> V1; redo forward.
+    u1 = post(client, "Undo last change", deal)
+    assert (u1["intent"], u1["version"], u1["revision"]) == ("undo", 2, 0)
+    assert u1["state"] == V2_STATE and u1["can_redo"]
+    u2 = client.post(f"/api/deals/{deal}/undo").json()
+    assert (u2["version"], u2["revision"]) == (1, 0)
+    assert u2["state"] == V1_STATE
+    rd = post(client, "redo", deal)
+    assert (rd["version"], rd["revision"]) == (2, 0) and rd["state"] == V2_STATE
+    rd2 = client.post(f"/api/deals/{deal}/redo").json()
+    assert (rd2["version"], rd2["revision"]) == (2, 1) and rd2["state"] == V2R1_STATE
+    assert not rd2["can_redo"]
+    assert [h["undone"] for h in rd2["history"]] == [False, False, False]
+
+    # Export
+    ex = client.get(f"/api/deals/{deal}/export").json()
+    assert ex["wa_url"].startswith("https://wa.me/?text=")
+    decoded = urllib.parse.unquote(ex["wa_url"].split("?text=", 1)[1])
+    assert decoded == ex["receipt_text"]
+    assert "₹18,000" in decoded and ex["ref"] in decoded
+    assert ex["ref"] == rd2["export"]["ref"]
+    with_phone = client.get(f"/api/deals/{deal}/export", params={"phone": "98765 43210"}).json()
+    assert with_phone["wa_url"].startswith("https://wa.me/919876543210?text=")
+
+    # Hash chain recomputes from the raw rows.
+    assert verify_chain(db_path, deal) == 3
+    assert client.app.state.engine().store.verify_chain(deal)
+
+    # Other routes
+    deals = client.get("/api/deals").json()
+    assert deals[0]["deal_id"] == deal and deals[0]["current_total"] == 18000
+    assert deals[0]["version"] == 2 and deals[0]["client_name"] == "Ramesh ji"
+    assert client.get(f"/api/deals/{deal}").json()["state"] == V2R1_STATE
+    assert client.get(f"/api/deals/{deal}/readback").json()["lang"] == "hi-IN"
+
+
+def test_new_event_after_undo_truncates_history(client, db_path):
+    deal = post(client, preset(0))["deal_id"]
+    post(client, preset(1), deal)
+    post(client, "undo", deal)
+    r = post(client, "advance nahi", deal)
+    assert (r["intent"], r["version"], r["revision"]) == ("patch", 1, 1)
+    assert r["state"]["advance_due"] == 0 and not r["can_redo"]
+    assert [h["intent"] for h in r["history"]] == ["new_deal", "patch"]
+    assert verify_chain(db_path, deal) == 2
+
+
+def test_undo_only_event_returns_empty_state(client):
+    deal = post(client, preset(0))["deal_id"]
+    r = client.post(f"/api/deals/{deal}/undo").json()
+    assert r["state"] is None and r["version"] == 0 and not r["can_undo"] and r["can_redo"]
+    r = client.post(f"/api/deals/{deal}/undo").json()
+    assert r["warnings"][0]["code"] == "NOTHING_TO_UNDO"
+
+
+def test_implied_baseline_without_deal(client):
+    r = post(client, preset(1))
+    assert (r["intent"], r["version"]) == ("scope_change", 2)
+    assert r["baseline"]["work_items"] == [
+        {"item": "Pehle ka kaam", "status": "unchanged", "delta_amount": 0}]
+    assert r["state"]["work_items"][-1] == {"item": "Balcony ki wiring", "status": "added",
+                                             "delta_amount": 3500}
+    assert r["state"]["previous_total"] == 15000 and r["state"]["current_total"] == 18500
+    assert [h["intent"] for h in r["history"]] == ["implied_baseline", "scope_change"]
+
+
+def test_no_change_and_errors(client):
+    deal = post(client, preset(0))["deal_id"]
+    r = post(client, "kuch samajh nahi aaya", deal)
+    assert r["intent"] == "no_change" and r["state"] == V1_STATE
+    assert r["warnings"][0]["code"] == "NOTHING_UNDERSTOOD"
+    for body in ({"transcript": ""}, {"transcript": "   "}, {}):
+        e = client.post("/api/parse-commitment", json=body)
+        assert e.status_code == 422
+        assert e.json()["error"]["code"] == "EMPTY_TRANSCRIPT"
+    e = client.post("/api/parse-commitment", json={"transcript": "x" * 2001})
+    assert e.status_code == 422
+    e = client.post("/api/parse-commitment", json={"transcript": "total 5000", "deal_id": "d_nope00"})
+    assert e.status_code == 404 and e.json()["error"]["code"] == "DEAL_NOT_FOUND"
+    assert client.get("/api/deals/d_nope00").status_code == 404
+
+
+def test_warnings_scope_and_patch(client):
+    deal = post(client, preset(0))["deal_id"]
+    r = post(client, "Ramesh ji ke ghar ka kaam, pehle 14,000 bola tha, ab kitchen ki wiring "
+                     "bhi add karni hai, total 18,000", deal)
+    codes = [w["code"] for w in r["warnings"]]
+    assert "BASELINE_MISMATCH" in codes
+    assert r["state"]["previous_total"] == 15000
+    assert r["state"]["work_items"][-1]["delta_amount"] == 3000
+    r = post(client, "advance 25000 kar do", deal)
+    assert "ADVANCE_EXCEEDS_TOTAL" in [w["code"] for w in r["warnings"]]
+    r = post(client, "painting aur tile ka kaam bhi add karo, total 30000", deal)
+    assert "DELTA_UNATTRIBUTED" in [w["code"] for w in r["warnings"]]
+    assert "Kul badlav / कुल बदलाव: +₹12,000" in r["export"]["receipt_text"]
+
+
+def test_known_client_switches_deal(client):
+    d1 = post(client, preset(0))["deal_id"]
+    d2 = post(client, "Suresh ji ki dukaan ka kaam, painting, total 8000")["deal_id"]
+    assert d2 != d1
+    r = post(client, "Rameshh ji ke ghar ka kaam, total 16000 kar do", d2)
+    assert r["deal_id"] == d1 and r["state"]["current_total"] == 16000
+
+
+def test_known_client_without_active_deal_starts_new_deal(client):
+    d1 = post(client, preset(0))["deal_id"]
+    r = post(client, preset(0))
+    assert r["deal_id"] != d1
+    assert (r["intent"], r["version"], r["revision"]) == ("new_deal", 1, 0)
+
+
+def test_store_falls_back_when_path_unwritable(tmp_path, monkeypatch):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    monkeypatch.chdir(tmp_path)
+    from backend.store import Store
+    s = Store(str(blocker / "sub" / "x.db"))
+    assert s.path == "./pakkabol.db"
+    s.close()
+
+
+@pytest.mark.parametrize("n,hi,ro", [
+    (0, "शून्य", "shunya"),
+    (18500, "अठारह हज़ार पाँच सौ", "atharah hazaar paanch sau"),
+    (5000, "पाँच हज़ार", "paanch hazaar"),
+    (118500, "एक लाख अठारह हज़ार पाँच सौ", "ek lakh atharah hazaar paanch sau"),
+    (999999999, "निन्यानवे करोड़ निन्यानवे लाख निन्यानवे हज़ार नौ सौ निन्यानवे",
+     "ninyanve crore ninyanve lakh ninyanve hazaar nau sau ninyanve"),
+])
+def test_hindi_number_words(n, hi, ro):
+    assert to_hindi_words(n) == hi
+    assert to_roman_words(n) == ro
+
+
+def test_readback_word_budget():
+    from backend.render import readback
+    state = {**V2_STATE, "work_items": [
+        {"item": f"Kamre {n} ki wiring aur switch board", "status": "added", "delta_amount": 1000}
+        for n in range(6)] + [{"item": "Balcony ki wiring", "status": "removed", "delta_amount": -3500}],
+        "current_total": 1_85_000, "advance_due": 25_000}
+    aux = {"advance_due_by": {"iso": "2026-11-28T18:00:00+05:30",
+                              "display": "Sat, 28 Nov 2026, shaam", "phrase": "kal sham"}}
+    rb = readback(state, aux)
+    assert len(rb["tts_text"].split()) <= 35
+    assert "एक लाख पचासी हज़ार" in rb["tts_text"] and rb["tts_text"].endswith("क्या यह सही है?")
+
+
+def test_format_inr():
+    assert format_inr(118500) == "₹1,18,500"
+    assert format_inr(15000) == "₹15,000"
+    assert format_inr(500) == "₹500"
+    assert format_inr(12345678) == "₹1,23,45,678"
+
+
+def test_item_without_price_keeps_total_then_next_total_prices_it(client):
+    deal = post(client, "Yami Ji ke ghar ka kaam TV Sahi karna, total pandrah sau, advance 500")["deal_id"]
+    r = post(client, "Repair laptop.", deal)
+    assert r["intent"] == "scope_change"
+    assert r["state"]["current_total"] == 1500          # was wiped to null before the fix
+    assert r["state"]["work_items"][-1] == {"item": "Repair laptop", "status": "added",
+                                            "delta_amount": 0}
+    assert r["warnings"] == []
+    r = post(client, "KUL 3,500 Mein.", deal)
+    assert (r["intent"], r["state"]["current_total"]) == ("patch", 3500)
+    assert r["state"]["work_items"][-1]["delta_amount"] == 2000   # priced from the new total
+    assert r["state"]["advance_due"] == 500
+
+
+def test_real_session_tv_and_laptop(client):
+    r = post(client, "टीवी सही करना, एडवांस पांच सौ, total 1500")
+    assert [i["item"] for i in r["state"]["work_items"]] == ["TV repair"]
+    assert (r["state"]["current_total"], r["state"]["advance_due"]) == (1500, 500)
+    r = post(client, "laptop bhi sahi karna hai 3000", r["deal_id"])
+    assert r["state"]["work_items"][-1] == {"item": "Laptop repair", "status": "added",
+                                            "delta_amount": 3000}
+    assert r["state"]["current_total"] == 4500

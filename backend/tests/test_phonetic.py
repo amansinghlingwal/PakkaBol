@@ -1,0 +1,80 @@
+"""Tests for parser.phonetic (SPEC 5.4)."""
+
+import pytest
+
+from backend.parser.phonetic import (
+    best_item_match, best_match, collapse_repeats, damerau_levenshtein,
+    indic_key, item_similarity, name_similarity, similarity,
+)
+
+MUST_MATCH = [
+    ("Ramesh", "Rameshh"), ("Ramesh", "Ramesh jee"), ("Rameshh", "Ramesh jee"),
+    ("Sharma", "Sarma"), ("Sharma", "Sharmaa"), ("Sarma", "Sharmaa"),
+    ("Suresh", "Sureshh"),
+    ("Mohd", "Mohammad"), ("Mohd", "Muhammad"), ("Mohd", "Mohammed"),
+    ("Mohammad", "Muhammad"), ("Mohammad", "Mohammed"), ("Muhammad", "Mohammed"),
+    ("Kumar", "Kumaar"), ("Singh", "Sing"), ("Venkat", "Wenkat"), ("Khan", "Kaan"),
+]
+
+MUST_NOT_MATCH = [("Ramesh", "Rakesh"), ("Suresh", "Mahesh"), ("Sharma", "Verma")]
+
+
+@pytest.mark.parametrize("a,b", MUST_MATCH)
+def test_must_match(a, b):
+    assert name_similarity(a, b) >= 0.80
+    assert best_match(a, [b]) is not None
+
+
+@pytest.mark.parametrize("a,b", MUST_NOT_MATCH)
+def test_must_not_match(a, b):
+    assert name_similarity(a, b) < 0.80
+    assert best_match(a, [b]) is None
+
+
+@pytest.mark.parametrize("a,b", [p for p in MUST_MATCH if " " not in p[0] + p[1]])
+def test_matching_words_share_a_key(a, b):
+    assert indic_key(a) == indic_key(b)
+
+
+@pytest.mark.parametrize("a,b", MUST_NOT_MATCH)
+def test_non_matching_words_differ(a, b):
+    assert indic_key(a) != indic_key(b)
+
+
+def test_key_shape():
+    assert collapse_repeats("rameshh") == "ramesh"
+    assert collapse_repeats("guptaa") == "gupta"
+    assert indic_key("Ramesh") == "r52"
+    assert len(indic_key("Bhattacharyaaaaaa Chaudhary")) <= 6
+    assert indic_key("") == ""
+
+
+def test_damerau_levenshtein():
+    assert damerau_levenshtein("", "abc") == 3
+    assert damerau_levenshtein("abc", "abc") == 0
+    assert damerau_levenshtein("ca", "ac") == 1        # transposition
+    assert damerau_levenshtein("kitten", "sitting") == 3
+
+
+def test_similarity_bounds():
+    assert similarity("ramesh", "ramesh") == 1.0
+    assert 0.0 <= similarity("abc", "xyz") <= 1.0
+    assert similarity("", "") == 1.0
+
+
+def test_best_match_picks_closest():
+    clients = ["Rakesh ji", "Ramesh ji", "Suresh bhai"]
+    match = best_match("Rameshh", clients)
+    assert match is not None and match[0] == "Ramesh ji"
+    assert best_match("Mahesh", clients) is None
+    assert best_match("Anyone", []) is None
+
+
+def test_item_matching():
+    assert item_similarity("balcony wiring", "balkani wiring") >= 0.80
+    assert item_similarity("Balcony ki wiring", "balkani wiring") >= 0.80
+    assert item_similarity("balcony wiring", "fan fitting") < 0.80
+    items = ["Poore ghar ki wiring", "3 fan fitting", "Balcony ki wiring"]
+    assert best_item_match("balkani wiring", items)[0] == "Balcony ki wiring"
+    assert best_item_match("balcony wala", items)[0] == "Balcony ki wiring"
+    assert best_item_match("pankha", items) is None

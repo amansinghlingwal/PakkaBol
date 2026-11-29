@@ -1,0 +1,15 @@
+{
+  "name": "PakkaBol",
+  "short_name": "PakkaBol",
+  "description": "Voice-first micro-agreements and scope tracking for Indian vendors.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f5f59",
+  "theme_color": "#0f5f59",
+  "lang": "hi",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

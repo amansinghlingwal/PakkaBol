@@ -1,0 +1,369 @@
+"""Tests for the deterministic parser (SPEC 5.1, 5.5-5.8)."""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from backend.parser import ParseResult, detect_intent, parse_utterance
+from backend.parser.lexicon import ITEM_GLOSS, gloss
+from backend.parser.normalize import clean_text, normalize_text, strip_fillers, tokenize
+
+TODAY = datetime(2026, 11, 27, 10, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+
+DEMO_1 = ("Ramesh ji ke ghar ka kaam — poore ghar ki wiring aur teen fan fitting, "
+          "total pandra hazar, advance paanch hazar parso tak.")
+DEMO_2 = ("Ramesh ji ke ghar ka kaam — pehle 15,000 bola tha par ab balcony ki wiring bhi "
+          "add karni hai, total 18,500 hoga, aur advance 5,000 kal sham tak.")
+DEMO_3 = "Nahi, total 18,000 kar do."
+
+V1 = {
+    "client_name": "Ramesh ji",
+    "work_items": [
+        {"item": "Poore ghar ki wiring", "status": "added", "delta_amount": 0},
+        {"item": "3 fan fitting", "status": "added", "delta_amount": 0},
+    ],
+    "previous_total": None, "current_total": 15000, "advance_due": 5000,
+    "deadline": "", "missing_fields": ["deadline"],
+}
+V2 = {
+    "client_name": "Ramesh ji",
+    "work_items": [
+        {"item": "Poore ghar ki wiring", "status": "unchanged", "delta_amount": 0},
+        {"item": "3 fan fitting", "status": "unchanged", "delta_amount": 0},
+        {"item": "Balcony ki wiring", "status": "added", "delta_amount": 3500},
+    ],
+    "previous_total": 15000, "current_total": 18500, "advance_due": 5000,
+    "deadline": "", "missing_fields": ["deadline"],
+}
+KNOWN = ["Ramesh ji"]
+
+
+def parse(text, active=None, known=()):
+    return parse_utterance(text, TODAY, active, list(known))
+
+
+def ops(result, name):
+    return [o for o in result.patch_ops if o["op"] == name]
+
+
+# ---------------------------------------------------------------------------
+# Normalisation (5.1)
+# ---------------------------------------------------------------------------
+
+def test_normalize_punctuation_and_case():
+    assert clean_text("Total — 15,000; advance: 5000.") == "Total, 15,000, advance, 5000"
+    assert normalize_text("Rs. 15,000/- TOTAL") == "rs 15,000 total"
+    assert normalize_text("1.5 lakh") == "1.5 lakh"
+
+
+def test_tokenizer_offsets_and_devanagari():
+    toks = tokenize("कल शाम १८,५०० रुपये")
+    assert [t.text for t in toks] == ["kal", "sham", "18,500", "rupaye"]
+    cleaned = clean_text("कल शाम १८,५०० रुपये")
+    assert all(cleaned[t.start:t.end] == t.surface for t in toks)
+
+
+def test_devanagari_lexicon_words():
+    text = "नहीं कल परसों हज़ार हजार लाख सवा डेढ़ ढाई साढ़े पौने टोटल एडवांस और भी हटा दो कर अगले सोमवार"
+    assert normalize_text(text).split() == [
+        "nahi", "kal", "parso", "hazar", "hazar", "lakh", "sawa", "dedh", "dhai", "sadhe",
+        "paune", "total", "advance", "aur", "bhi", "hata", "do", "kar", "agle", "somwar"]
+    assert normalize_text("पंद्रह सौ") == "pandrah sau"
+
+
+def test_strip_fillers_keeps_matlab():
+    toks = tokenize("acha bhai matlab theek hai total 500 sir")
+    assert [t.text for t in strip_fillers(toks)] == ["matlab", "total", "500"]
+
+
+def test_lexicon_gloss_table():
+    assert len(ITEM_GLOSS) >= 30
+    assert gloss("Balcony ki wiring")["hi"] == "बालकनी की वायरिंग"
+    assert gloss("Kuch aur")["hi"] == "Kuch aur"
+
+
+# ---------------------------------------------------------------------------
+# Demo transcripts (section 8), slot level
+# ---------------------------------------------------------------------------
+
+def test_demo_1_initial_quote():
+    r = parse(DEMO_1)
+    assert r.intent == "new_deal"
+    s = r.slots
+    assert s["client_name"] == "Ramesh ji"
+    assert [o["item"] for o in r.item_ops] == ["Poore ghar ki wiring", "3 fan fitting"]
+    assert all(o["op"] == "add" and o["amount"] is None for o in r.item_ops)
+    assert s["previous_total"] is None
+    assert s["current_total"] == 15000
+    assert s["advance_due"] == 5000
+    assert s["advance_due_by"]["display"] == "Sun, 29 Nov 2026"
+    assert s["deadline"] is None
+    assert "amount 15000 -> current_total (kw: total)" in r.trace
+
+
+def test_demo_2_scope_addition_on_active_deal():
+    r = parse(DEMO_2, V1, KNOWN)
+    assert r.intent == "scope_change"
+    s = r.slots
+    assert s["client_match"] == "Ramesh ji"
+    assert r.item_ops == [{"op": "add", "item": "Balcony ki wiring", "amount": None,
+                           "implicit": False}]
+    assert s["previous_total"] == 15000
+    assert s["current_total"] == 18500
+    assert s["advance_due"] == 5000
+    assert s["advance_due_by"]["display"] == "Sat, 28 Nov 2026, shaam"
+    assert s["advance_due_by"]["iso"] == "2026-11-28T18:00:00+05:30"
+    assert s["deadline"] is None
+    assert any("previous_total (baseline marker" in t for t in r.trace)
+
+
+def test_demo_2_without_deal_is_implied_baseline():
+    r = parse(DEMO_2)
+    assert r.intent == "new_deal"
+    assert r.slots["implied_baseline"] is True
+    assert r.slots["previous_total"] == 15000 and r.slots["current_total"] == 18500
+
+
+def test_demo_3_price_correction_is_patch():
+    r = parse(DEMO_3, V2, KNOWN)
+    assert r.intent == "patch"
+    assert r.patch_ops == [{"op": "set_total", "value": 18000}]
+    assert r.item_ops == []
+    assert r.slots["client_name"] == "Ramesh ji"       # carried from the active deal
+
+
+# ---------------------------------------------------------------------------
+# Corrections, advance, discount, removal
+# ---------------------------------------------------------------------------
+
+def test_self_correction_last_value_wins():
+    r = parse("total 15,000... nahi 16,000", V1, KNOWN)
+    assert r.slots["current_total"] == 16000
+    assert "current_total: 15000 -> 16000 (self-correction)" in r.trace
+    assert r.intent == "patch"
+
+
+def test_revision_is_not_a_correction():
+    r = parse("pehle 15,000 bola tha par ab total 18,500")
+    assert r.slots["previous_total"] == 15000
+    assert r.slots["current_total"] == 18500
+
+
+@pytest.mark.parametrize("text", ["advance nahi", "koi advance nahi", "advance hata do"])
+def test_advance_nahi_sets_zero(text):
+    r = parse(text, V2, KNOWN)
+    assert r.slots["advance_due"] == 0
+    assert r.patch_ops == [{"op": "set_advance", "value": 0}]
+    assert r.intent == "patch"
+    assert r.item_ops == []
+
+
+@pytest.mark.parametrize("text,delta", [
+    ("500 kam kar do", -500), ("1000 ghata do", -1000), ("2000 ka discount", -2000),
+    ("1500 off", -1500), ("2000 badha do", 2000), ("upar se 700", 700),
+])
+def test_discount_and_extra(text, delta):
+    r = parse(text, V2, KNOWN)
+    assert r.intent == "patch"
+    assert ops(r, "adjust_total") == [{"op": "adjust_total", "value": delta}]
+
+
+def test_set_advance_and_deadline_patches():
+    r = parse("advance 3000 kar do", V2, KNOWN)
+    assert r.patch_ops == [{"op": "set_advance", "value": 3000}]
+    r = parse("deadline agle somwar", V2, KNOWN)
+    assert r.intent == "patch"
+    assert ops(r, "set_deadline")[0]["value"]["display"] == "Mon, 30 Nov 2026"
+    r = parse("kaam 5 december tak kar do", V2, KNOWN)
+    assert r.slots["deadline"]["iso"].startswith("2026-12-05")
+    r = parse("advance parso tak", V2, KNOWN)
+    assert ops(r, "set_advance_by")[0]["value"]["phrase"] == "parso"
+
+
+def test_total_setters():
+    assert parse("18000 hi rakho", V2, KNOWN).slots["current_total"] == 18000
+    assert parse("17,500 mein final karo", V2, KNOWN).slots["current_total"] == 17500
+
+
+def test_item_removal_phonetic():
+    r = parse("balcony wala hata do", V2, KNOWN)
+    assert r.intent == "scope_change"
+    assert r.item_ops[0]["op"] == "remove" and r.item_ops[0]["item"] == "Balcony ki wiring"
+    assert {"op": "remove_item", "item": "Balcony ki wiring"} in r.patch_ops
+    r = parse("balkani ki wiring nahi chahiye", V2, KNOWN)
+    assert r.item_ops[0]["item"] == "Balcony ki wiring"
+
+
+def test_item_removal_not_found():
+    r = parse("kitchen wala hata do", V2, KNOWN)
+    assert "ITEM_NOT_FOUND" in r.warnings
+    assert r.item_ops == []
+
+
+def test_item_with_amount_and_set_item_amount():
+    r = parse("kitchen ki wiring bhi add karo 4000 extra", V2, KNOWN)
+    assert r.item_ops == [{"op": "add", "item": "Kitchen ki wiring", "amount": 4000,
+                           "implicit": False}]
+    r = parse("balcony ki wiring ka 3000 kar do", V2, KNOWN)
+    assert r.intent == "patch"
+    assert {"op": "set_item_amount", "item": "Balcony ki wiring", "value": 3000} in r.patch_ops
+
+
+def test_client_patterns():
+    assert parse("client Suresh, painting 5000").slots["client_name"] == "Suresh"
+    assert parse("naam Mohd Imran hai").slots["client_name"] == "Mohd Imran"
+    assert parse("Sharma ji se baat hui, tile ka kaam").slots["client_name"] == "Sharma ji"
+    assert parse("poore ghar ka kaam, wiring").slots["client_name"] is None
+    assert parse("chhat ka kaam, total 9000").slots["client_name"] is None
+    # Speech-to-text capitalises at random, so a capital alone is not a name...
+    assert parse("Verma ka kaam, total 9000").slots["client_name"] is None
+    assert parse("Ghay ka kaam karna ghar Ki TV Sahi kahana").slots["client_name"] is None
+    # ...but a name + honorific opening the sentence is, even without "ke ghar".
+    assert parse("Ramesh Ji ghar ka kaam kar denge pandrah sau Mein.").slots["client_name"] == "Ramesh ji"
+    assert parse("kaam karna hai Ramesh ji").slots["client_name"] is None
+    assert parse("theek hai ji, total 5000").slots["client_name"] is None
+    assert parse("verma ji ka kaam").slots["client_name"] == "Verma ji"
+    assert parse("ramesh ke ghar ka kaam").slots["client_name"] == "Ramesh"
+
+
+# ---------------------------------------------------------------------------
+# Devanagari input
+# ---------------------------------------------------------------------------
+
+def test_devanagari_new_deal():
+    r = parse("रमेश जी के घर का काम — वायरिंग और पंखा फिटिंग, टोटल पंद्रह हज़ार, "
+              "एडवांस पाँच हज़ार परसों तक")
+    assert r.intent == "new_deal"
+    assert r.slots["client_name"] == "रमेश जी"
+    assert [o["item"] for o in r.item_ops] == ["Wiring", "Pankha fitting"]
+    assert r.slots["current_total"] == 15000
+    assert r.slots["advance_due"] == 5000
+    assert r.slots["advance_due_by"]["display"] == "Sun, 29 Nov 2026"
+    assert any(t.startswith("devanagari:") for t in r.trace)
+
+
+def test_devanagari_patch_and_digits():
+    r = parse("नहीं, टोटल अठारह हज़ार कर दो", V2, KNOWN)
+    assert r.intent == "patch" and r.slots["current_total"] == 18000
+    r = parse("टोटल १८,५०० होगा, एडवांस कल शाम तक", V2, KNOWN)
+    assert r.slots["current_total"] == 18500
+    assert r.slots["advance_due_by"]["display"] == "Sat, 28 Nov 2026, shaam"
+
+
+# ---------------------------------------------------------------------------
+# Intent order (5.7)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text,intent", [
+    ("undo", "undo"), ("Undo last change", "undo"), ("pehle jaisa kar do", "undo"),
+    ("wapas karo", "undo"), ("redo", "redo"), ("phir se lagao", "redo"),
+])
+def test_undo_redo_first(text, intent):
+    # Undo/redo wins even with an active deal and even with no deal.
+    assert detect_intent(text, V2, KNOWN, TODAY) == intent
+    assert detect_intent(text, None, (), TODAY) == intent
+
+
+def test_intent_no_active_deal_is_new_deal():
+    assert detect_intent("total 18,000 kar do", None, (), TODAY) == "new_deal"
+
+
+def test_intent_unknown_client_is_new_deal():
+    r = parse("Suresh ji ke ghar ka kaam, painting, total 8000", V2, KNOWN)
+    assert r.intent == "new_deal"
+    assert r.slots["client_match"] is None
+
+
+def test_intent_known_client_phonetic_match():
+    r = parse("Rameshh ji ke ghar ka kaam, total 19000 kar do", V2, KNOWN)
+    assert r.slots["client_match"] == "Ramesh ji"
+    assert r.intent == "patch"
+
+
+def test_intent_items_before_patch():
+    r = parse("geyser installation bhi, total 21000", V2, KNOWN)
+    assert r.intent == "scope_change"
+    assert r.item_ops[0]["item"] == "Geyser installation"
+
+
+def test_intent_implicit_new_trade_noun_is_scope_change():
+    assert detect_intent("painting 4000", V2, KNOWN, TODAY) == "scope_change"
+
+
+def test_nahi_prefers_patch_over_implicit_items():
+    r = parse("nahi, total 16,000 kar do, painting", V2, KNOWN)
+    assert r.intent == "patch"
+    assert r.item_ops == []
+    assert any("prefers patch" in t for t in r.trace)
+
+
+def test_intent_patch_and_no_change():
+    assert detect_intent("deadline agle somwar", V2, KNOWN, TODAY) == "patch"
+    r = parse("kuch samajh nahi aaya", V2, KNOWN)
+    assert r.intent == "no_change"
+    assert r.warnings == ["NOTHING_UNDERSTOOD"]
+    assert parse("", V2, KNOWN).intent == "no_change"
+
+
+def test_detect_intent_accepts_result():
+    r = parse(DEMO_3, V2, KNOWN)
+    assert isinstance(r, ParseResult) and detect_intent(r) == "patch"
+
+
+def test_trace_present_for_every_rule():
+    r = parse(DEMO_2, V1, KNOWN)
+    joined = " | ".join(r.trace)
+    for fragment in ("normalize:", "client:", "amount 15000", "amount 18500", "amount 5000",
+                     "date 'kal sham'", "item + 'Balcony ki wiring'", "patch ops:", "intent:"):
+        assert fragment in joined
+    assert r.to_dict()["intent"] == "scope_change"
+
+
+# ---------------------------------------------------------------------------
+# Real speech-to-text transcripts from a user session (devices, "sahi karna", mishearings)
+# ---------------------------------------------------------------------------
+
+def items_of(r):
+    return [(o["op"], o["item"], o.get("amount")) for o in r.item_ops]
+
+
+@pytest.mark.parametrize("text,item", [
+    ("TV sahi karna", "TV repair"),
+    ("Ghar Ki TV Sahi Kahana Advance 15,000.", "Ghar ki TV repair"),
+    ("Yami Ji ke ghar ka kaam TV Sahi karna.", "TV repair"),
+    ("laptop theek karna hai", "Laptop repair"),
+    ("Repair laptop.", "Repair laptop"),
+    ("fridge ki servicing", "Fridge ki servicing"),
+    ("टीवी सही करना", "TV repair"),
+    ("लैपटॉप सही करना", "Laptop repair"),
+    ("Client ka naam vamish kaam Ki list laiten lagaana", "Lights"),
+])
+def test_device_and_repair_items(text, item):
+    r = parse(text)
+    assert r.intent == "new_deal"
+    assert r.item_ops and r.item_ops[0]["item"] == item
+
+
+def test_real_session_amounts():
+    r = parse("Ghar Ki TV Sahi Kahana Advance 15,000.")
+    assert r.slots["advance_due"] == 15000
+    r = parse("laptop sahi karna, advance 500")
+    assert items_of(r) == [("add", "Laptop repair", None)] and r.slots["advance_due"] == 500
+    r = parse("लैपटॉप सही करना 2000 रुपये")
+    assert items_of(r) == [("add", "Laptop repair", 2000)]
+    r = parse("laptop sahi karna, 2000 rupaye")        # amount in its own clause
+    assert items_of(r) == [("add", "Laptop repair", 2000)]
+    r = parse("2000 rupaye")                           # nothing else: it is the total
+    assert r.slots["current_total"] == 2000
+    r = parse("Kaam TV se he karna tote panda sau advance paanch sau deadline.")
+    assert r.slots["current_total"] == 1500 and r.slots["advance_due"] == 500
+
+
+def test_real_session_with_active_deal():
+    active = {"client_name": "Yami Ji", "work_items": [], "previous_total": None,
+              "current_total": 1500, "advance_due": 500, "deadline": "", "missing_fields": []}
+    r = parse("laptop bhi sahi karna hai 3000", active, ["Yami Ji"])
+    assert r.intent == "scope_change"
+    assert items_of(r) == [("add", "Laptop repair", 3000)]
+    r = parse("Kaam TV Sahi kahana total pandrah sau.", active, ["Yami Ji"])
+    assert r.slots["current_total"] == 1500

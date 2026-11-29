@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0f5f59">
+  <meta name="description" content="PakkaBol: bolo, aur deal pakki. Voice-first scope and price tracker for Indian vendors.">
+  <title>PakkaBol · पक्का बोल</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="layout">
+  <aside class="intro" aria-label="PakkaBol kya hai">
+    <h2 class="intro-title">Bolo, aur deal <span class="hl">pakki.</span></h2>
+    <p class="intro-lede">Electrician, darzi, caterer, TV mechanic: deal Hinglish mein bolo. PakkaBol
+      use ek saaf card, Hindi readback aur WhatsApp receipt mein badal deta hai.
+      <span class="intro-en">Speak the deal; get a written agreement both sides can trust.</span></p>
+    <ul class="proof">
+      <li>
+        <p class="proof-say">“total pandra hazar, advance paanch hazar parso tak”</p>
+        <p class="proof-get"><strong>₹15,000</strong> total · <strong>₹5,000</strong> advance by Sun, 29 Nov</p>
+      </li>
+      <li>
+        <p class="proof-say">“balcony ki wiring bhi add karni hai, total 18,500”</p>
+        <p class="proof-get">V1 → V2 · <s>₹15,000</s> → <strong>₹18,500</strong> · Balcony <span class="pos">+₹3,500</span></p>
+      </li>
+      <li>
+        <p class="proof-say">“nahi, total 18,000 kar do”</p>
+        <p class="proof-get">Same version, corrected · Balcony now <span class="pos">+₹3,000</span></p>
+      </li>
+      <li>
+        <p class="proof-say">“TV sahi karna, laptop bhi”</p>
+        <p class="proof-get">TV repair · Laptop repair</p>
+      </li>
+    </ul>
+    <p class="intro-foot">Bina internet chalta hai · No API key needed · Every version hash-chained</p>
+  </aside>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-row">
+          <svg class="brand-mark" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+            <rect width="40" height="40" rx="11" fill="#0f766e"/>
+            <path d="M11 11h18a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-8l-6 5v-5h-4a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4z" fill="#ffffff"/>
+            <path d="M14.5 19.5l3.5 3.5 7.5-7.5" fill="none" stroke="#f59e0b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <h1>PakkaBol <span class="brand-hi">· पक्का बोल</span></h1>
+        </div>
+        <p class="tagline">Bolo, aur deal pakki · Speak it, lock the deal</p>
+        <p id="status-pill" class="pill pill-wait" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="status-text">Jaanch rahe hain…</span></p>
+      </div>
+      <button id="history-btn" class="icon-btn" type="button" aria-label="History kholo" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M13 3a9 9 0 0 0-9 9H1l3.9 3.9L8.8 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z" fill="currentColor"/></svg>
+        <span class="icon-btn-sub" aria-hidden="true">History</span>
+      </button>
+    </header>
+
+    <main id="main">
+      <section class="demo" aria-labelledby="demo-label">
+        <p id="demo-label" class="section-label">Mic nahi? Yahan tap karein. <span class="sub">No mic? Tap a demo.</span></p>
+        <div id="demo-chips" class="chips-scroll" role="group" aria-label="Demo"></div>
+      </section>
+
+      <section class="dictation">
+        <label for="dictation" class="section-label">Deal bolo ya likho <span class="sub">Speak or type the deal</span></label>
+        <textarea id="dictation" autofocus rows="3" lang="hi-IN" autocapitalize="off" autocorrect="off"
+          spellcheck="false" inputmode="text"
+          placeholder='Bolo ya likho: "Ramesh ji ke ghar ka kaam…"'></textarea>
+        <div class="dictation-row">
+          <button id="parse-btn" class="btn btn-cta" type="button">
+            <span class="btn-main">Parse karein</span><span class="btn-sub">Understand the deal</span>
+          </button>
+          <button id="new-deal-btn" class="btn btn-ghost" type="button" hidden>
+            <span class="btn-main">＋ Naya deal</span><span class="btn-sub">Start a new deal</span>
+          </button>
+        </div>
+      </section>
+
+      <section id="card" class="card-wrap" aria-live="polite" aria-label="Pakka deal card"></section>
+
+      <p id="readback-text" class="readback" aria-live="polite" hidden></p>
+
+      <div id="action-row" class="action-row">
+        <button id="undo-btn" class="btn btn-secondary" type="button" disabled>
+          <span class="btn-main">↩ Undo</span><span class="btn-sub">Go back</span>
+        </button>
+        <button id="speak-btn" class="btn btn-primary" type="button" disabled>
+          <span class="btn-main">🔊 Sun kar Pakka Karein</span><span class="btn-sub">Listen &amp; confirm</span>
+        </button>
+        <button id="wa-btn" class="btn btn-wa" type="button" disabled>
+          <span class="btn-main">💬 WhatsApp par Bhejein</span><span class="btn-sub">Send receipt on WhatsApp</span>
+        </button>
+      </div>
+
+      <details id="receipt" class="receipt" hidden>
+        <summary>Receipt dekhein <span class="sub">View receipt</span></summary>
+        <pre id="receipt-text" class="receipt-text"></pre>
+        <div class="receipt-actions">
+          <button id="copy-text-btn" class="btn btn-secondary" type="button">Copy text</button>
+          <button id="copy-image-btn" class="btn btn-secondary" type="button">Copy / save as image</button>
+        </div>
+        <a id="image-download" class="download-link" hidden>Image download karein</a>
+        <details class="phone">
+          <summary>Client ka WhatsApp number (optional)</summary>
+          <label for="client-phone" class="phone-label">10 digit mobile number</label>
+          <input id="client-phone" type="tel" inputmode="numeric" autocomplete="off" maxlength="14"
+            placeholder="98765 43210">
+        </details>
+      </details>
+    </main>
+  </div>
+  </div>
+
+  <div class="mic-dock">
+    <button id="lang-btn" class="lang-chip" type="button" aria-label="Bhasha badlein">hi-IN</button>
+    <button id="mic-btn" class="mic" type="button" aria-label="Bolna shuru karein" aria-pressed="false">
+      <svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>
+    </button>
+    <span class="mic-label" aria-hidden="true">Bolo · Speak</span>
+  </div>
+
+  <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+  <section id="history-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="sheet-title">History</h2>
+      <button id="sheet-close" class="icon-btn" type="button" aria-label="Band karein">✕</button>
+    </div>
+    <div id="sheet-body" class="sheet-body" aria-live="polite"></div>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/speech.js" defer></script>
+  <script src="/card.js" defer></script>
+  <script src="/receipt.js" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>

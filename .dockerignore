@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.playwright-cli
+screenshots
+*.db
+.env
+.env.*
+!.env.example
+Dockerfile
+docker-compose.yml
+.dockerignore

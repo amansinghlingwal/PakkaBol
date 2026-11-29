@@ -1,0 +1,25 @@
+services:
+  pakkabol:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      # Optional. Empty means offline deterministic mode (no .env file needed).
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      # Cost guards for the optional LLM (calls per client IP per hour, per server per day).
+      LLM_CALLS_PER_IP_PER_HOUR: ${LLM_CALLS_PER_IP_PER_HOUR:-20}
+      LLM_CALLS_PER_DAY: ${LLM_CALLS_PER_DAY:-300}
+    volumes:
+      - pakkabol-data:/data
+    restart: unless-stopped
+    # Hardening: no privilege escalation, no Linux capabilities, bounded resources.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    pids_limit: 200
+
+volumes:
+  pakkabol-data:
