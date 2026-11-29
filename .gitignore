@@ -7,5 +7,3 @@ __pycache__/
 .taste-skill/
 .playwright-cli/
 demo/
-# a separate project that is not part of PakkaBol
-monthend/
