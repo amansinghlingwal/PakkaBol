@@ -1,7 +1,7 @@
 /* Service worker: cache-first app shell, network-first /api/* (no API caching). */
 "use strict";
 
-const CACHE_VERSION = "pakkabol-shell-v11";
+const CACHE_VERSION = "pakkabol-shell-v12";
 const SHELL = [
   "/",
   "/index.html",

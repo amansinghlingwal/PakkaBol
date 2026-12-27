@@ -17,7 +17,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import llm
 from .engine import DEMO_PRESETS, ApiError, Engine
-from .models import DealSummary, DemoPreset, Envelope, Export, ParseRequest, Readback
+from .models import (DealSummary, DemoPreset, Envelope, Export, ExportRequest, ParseRequest,
+                     Readback)
 from .security import ProtectionMiddleware, clean_device_id, env_int
 from .store import Store
 
@@ -87,28 +88,31 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         return engine().list_deals(owner_of(x_device_id))
 
     @api.get("/deals/{deal_id}", response_model=Envelope)
-    def deal(deal_id: str, phone: Optional[str] = None,
-             x_device_id: Optional[str] = Header(None)) -> dict:
+    def deal(deal_id: str, x_device_id: Optional[str] = Header(None)) -> dict:
         """Current state of a deal."""
-        return engine().deal(deal_id, phone, owner_of(x_device_id))
+        return engine().deal(deal_id, owner_of(x_device_id))
 
     @api.post("/deals/{deal_id}/undo", response_model=Envelope)
-    def undo(deal_id: str, phone: Optional[str] = None,
-             x_device_id: Optional[str] = Header(None)) -> dict:
+    def undo(deal_id: str, x_device_id: Optional[str] = Header(None)) -> dict:
         """Undo the latest event."""
-        return engine().undo(deal_id, phone, owner_of(x_device_id))
+        return engine().undo(deal_id, owner_of(x_device_id))
 
     @api.post("/deals/{deal_id}/redo", response_model=Envelope)
-    def redo(deal_id: str, phone: Optional[str] = None,
-             x_device_id: Optional[str] = Header(None)) -> dict:
+    def redo(deal_id: str, x_device_id: Optional[str] = Header(None)) -> dict:
         """Redo the most recently undone event."""
-        return engine().redo(deal_id, phone, owner_of(x_device_id))
+        return engine().redo(deal_id, owner_of(x_device_id))
 
     @api.get("/deals/{deal_id}/export", response_model=Optional[Export])
-    def export(deal_id: str, phone: Optional[str] = None,
-               x_device_id: Optional[str] = Header(None)) -> Optional[dict]:
+    def export(deal_id: str, x_device_id: Optional[str] = Header(None)) -> Optional[dict]:
         """WhatsApp receipt for the current state."""
-        return engine().export(deal_id, phone, owner_of(x_device_id))
+        return engine().export(deal_id, owner=owner_of(x_device_id))
+
+    # The client's number comes in the body: servers and proxies write every URL to their logs.
+    @api.post("/deals/{deal_id}/export", response_model=Optional[Export])
+    def export_to_client(deal_id: str, req: ExportRequest,
+                         x_device_id: Optional[str] = Header(None)) -> Optional[dict]:
+        """The same receipt, with the client's number in the WhatsApp link."""
+        return engine().export(deal_id, req.client_phone, owner_of(x_device_id))
 
     @api.get("/deals/{deal_id}/readback", response_model=Optional[Readback])
     def readback(deal_id: str, x_device_id: Optional[str] = Header(None)) -> Optional[dict]:

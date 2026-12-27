@@ -154,7 +154,8 @@ def test_three_presets_undo_redo_export_and_chain(client, db_path):
     assert decoded == ex["receipt_text"]
     assert "₹18,000" in decoded and ex["ref"] in decoded
     assert ex["ref"] == rd2["export"]["ref"]
-    with_phone = client.get(f"/api/deals/{deal}/export", params={"phone": "98765 43210"}).json()
+    with_phone = client.post(f"/api/deals/{deal}/export",
+                             json={"client_phone": "98765 43210"}).json()
     assert with_phone["wa_url"].startswith("https://wa.me/919876543210?text=")
 
     # Hash chain recomputes from the raw rows.

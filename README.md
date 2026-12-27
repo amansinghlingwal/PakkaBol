@@ -116,6 +116,7 @@ only. A public copy is protected against abuse that could cost money or leak dat
 | Huge requests | Request bodies over 16 KB are refused with 413, including chunked uploads; transcripts are capped at 2,000 characters. |
 | Filling the disk | A cap on stored events (`MAX_EVENTS`, 200,000) and on deals per device (`MAX_DEALS_PER_DEVICE`, 2,000), returning 507. |
 | Reading other people's deals | Each browser gets a random 128-bit device id (`X-Device-Id`). Every deal route checks ownership and answers 404 for any other device's deal; deal ids are format-checked. |
+| Phone numbers in server logs | A client's number reaches the server only in a request body. Servers write every URL to their logs, so no route takes it from the URL. |
 | Injection | SQL uses parameters only; the frontend never builds HTML from data (`textContent` only); a strict Content-Security-Policy allows scripts, styles and connections from this origin only. |
 | Clickjacking and leaks | `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy: no-referrer`; no server banner; API docs (`/docs`, `/openapi.json`) are not served. |
 | Container escape | Runs as an unprivileged user (uid 10001), with all Linux capabilities dropped, `no-new-privileges`, and memory and process limits. Dependencies are pinned to exact versions. |
@@ -223,6 +224,9 @@ The spec left these open, or this build interprets it as follows:
   the anonymous scope.
 
 **Receipt and readback**
+- **`/export` takes the client's number by `POST`, in the body.** SPEC 6 has it in the URL
+  (`/export?phone=`), which would write it to the server log. `GET` still returns the receipt
+  without a number.
 - **Readback dates use the calendar form** ("28 Nov shaam tak") rather than the phrase as spoken.
   "kal" is wrong a day later.
 - **Readback has a 35-word budget** (about 10 seconds). It names at most 3 items. When it would run

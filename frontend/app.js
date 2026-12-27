@@ -299,7 +299,8 @@
     var go = function () {
       var phone = ui.phone.value.trim();
       if (phone && app.dealId) {
-        api("/deals/" + app.dealId + "/export?phone=" + encodeURIComponent(phone))
+        // The number goes in the body: servers write every URL to their logs.
+        api("/deals/" + app.dealId + "/export", { method: "POST", body: { client_phone: phone } })
           .then(function (ex) { openWhatsApp(ex.wa_url); })
           .catch(function () { openWhatsApp(env.export.wa_url); });
       } else {

@@ -68,6 +68,13 @@ class ParseRequest(BaseModel):
     client_phone: Optional[str] = None
 
 
+class ExportRequest(BaseModel):
+    """Body of POST /api/deals/{deal_id}/export."""
+
+    model_config = Strict
+    client_phone: Optional[str] = None
+
+
 class WarningItem(BaseModel):
     """A bilingual warning shown as an amber banner."""
 

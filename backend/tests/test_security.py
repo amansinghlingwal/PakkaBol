@@ -63,9 +63,26 @@ def test_deals_are_private_to_each_device(make_client):
                          ("post", f"/api/deals/{deal}/redo")):
         r = getattr(c, method)(path, headers=DEVICE_B)
         assert r.status_code == 404 and r.json()["error"]["code"] == "DEAL_NOT_FOUND"
+    r = c.post(f"/api/deals/{deal}/export", headers=DEVICE_B, json={"client_phone": "9876543210"})
+    assert r.status_code == 404
     r = post(c, "total 1 kar do", deal, headers=DEVICE_B)
     assert r.status_code == 404
     assert c.get(f"/api/deals/{deal}", headers=DEVICE_A).json()["state"]["current_total"] == 15000
+
+
+def test_client_phone_is_never_part_of_a_url(make_client):
+    """Servers and proxies write every URL to their logs, so the number goes in the body."""
+    c = make_client()
+    deal = post(c, QUOTE, headers=DEVICE_A).json()["deal_id"]
+    post(c, "total bees hazar kar do", deal, headers=DEVICE_A)     # so there is a step to undo
+    used = []
+    for method, path in (("get", ""), ("post", "/undo"), ("post", "/redo"), ("get", "/export")):
+        r = getattr(c, method)(f"/api/deals/{deal}{path}?phone=9876543210", headers=DEVICE_A)
+        assert r.status_code == 200 and "https://wa.me/" in r.text
+        if "9876543210" in r.text:
+            used.append(path or "/")
+    assert used == []
+    assert "phone=" not in c.get("/app.js").text
 
 
 def test_same_client_name_on_other_device_is_a_new_deal(make_client):

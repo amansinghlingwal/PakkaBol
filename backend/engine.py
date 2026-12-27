@@ -181,17 +181,17 @@ class Engine:
                           state["client_name"] or None)
         return self.envelope(deal_id, p.intent, warnings, trace, phone)
 
-    def undo(self, deal_id: str, phone: Optional[str] = None, owner: str = "") -> dict:
+    def undo(self, deal_id: str, owner: str = "") -> dict:
         """T4 undo via route."""
         self._require(deal_id, owner)
         warnings = [] if self.store.undo(deal_id) else ["NOTHING_TO_UNDO"]
-        return self.envelope(deal_id, "undo", warnings, ["T4: undo"], phone)
+        return self.envelope(deal_id, "undo", warnings, ["T4: undo"])
 
-    def redo(self, deal_id: str, phone: Optional[str] = None, owner: str = "") -> dict:
+    def redo(self, deal_id: str, owner: str = "") -> dict:
         """T4 redo via route."""
         self._require(deal_id, owner)
         warnings = [] if self.store.redo(deal_id) else ["NOTHING_TO_REDO"]
-        return self.envelope(deal_id, "redo", warnings, ["T4: redo"], phone)
+        return self.envelope(deal_id, "redo", warnings, ["T4: redo"])
 
     # -- views ---------------------------------------------------------------
 
@@ -216,10 +216,10 @@ class Engine:
         """This device's deals, newest first."""
         return self.store.list_deals(owner)
 
-    def deal(self, deal_id: str, phone: Optional[str] = None, owner: str = "") -> dict:
+    def deal(self, deal_id: str, owner: str = "") -> dict:
         """Envelope for the current state of a deal."""
         self._require(deal_id, owner)
-        return self.envelope(deal_id, "view", [], [], phone)
+        return self.envelope(deal_id, "view", [], [])
 
     def envelope(self, deal_id: Optional[str], intent: str, warnings: list[str],
                  trace: list[str], phone: Optional[str] = None) -> dict:
