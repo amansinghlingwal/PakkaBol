@@ -133,6 +133,8 @@ def clean_text(text: str) -> str:
     """Step 1 (case preserved): NFC, Devanagari digits, punctuation to commas, collapse spaces."""
     text = unicodedata.normalize("NFC", text).translate(_DEVANAGARI_DIGITS)
     text = re.sub(r"(?i)\b(rs)\.\s*", r"\1 ", text)          # "Rs. 500" keeps its marker
+    # "client: Anil", "naam - Anil": the colon belongs to the label.
+    text = re.sub(r"(?i)\b(client|name|naam|क्लाइंट|नेम|नाम)\s*[:—–-]\s*", r"\1 ", text)
     text = text.replace("/-", " ")
     text = re.sub(r"[—–:;!?।॥…]", ",", text)
     text = re.sub(r"(?<!\d)\.|\.(?!\d)", ",", text)          # sentence dots, keep 1.5

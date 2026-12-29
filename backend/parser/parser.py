@@ -8,6 +8,7 @@ string to `trace`, which the UI shows in the "Kaise samjha?" panel.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Iterable, Optional, Sequence, Union
@@ -131,7 +132,28 @@ def _forms(table: Iterable[str]) -> frozenset[str]:
     return frozenset(map(_form, table)) | {phonetic.romanize(w) for w in table} - names
 
 
+# Ways to type one sound. "bh" and "b" are two sounds: the surname Bagga is not भागा.
+_SAME_SOUND = {"eh": "ah", "ee": "i", "oo": "u", "z": "j", "w": "v"}
+_SAME_SOUND_RE = re.compile("|".join(_SAME_SOUND))
+
+
+def _sound(tok: str) -> str:
+    """How a word of Hindi sounds that somebody typed: "pooch" like पूछ, "kehta" like कहता."""
+    word = phonetic.spell_in_roman(tok) if is_devanagari(tok) else tok
+    return phonetic.collapse_repeats(_SAME_SOUND_RE.sub(lambda m: _SAME_SOUND[m[0]], word))
+
+
+def _sounds(table: Iterable[str]) -> frozenset[str]:
+    """Words as spelled in Devanagari and by sound, also for "thoda", which is थोडा without a dot."""
+    spelled = {fold_devanagari(w) for w in table}
+    return frozenset(spelled) | {_sound(w) for w in {*table, *spelled}}
+
+
 _ORDINARY, _TITLES = _forms(lx.ORDINARY_WORDS), _forms(lx.NOT_THIRD_NAMES)
+_ABOUT_CLIENT = _sounds(lx.ABOUT_CLIENT)
+# Behind a verb, or behind "kar" and "ho": "client jhagda kar raha hai", "client late ho gaya".
+_HELPERS = _sounds("रहा रहे रही चुका चुके चुकी सकता सकते सकती करता करते करती करके किया".split())
+_HELPERS_BEHIND_KAR = _HELPERS | _sounds("गया गए गयी गई दिया लिया".split())
 
 
 def _is_name(tok: str) -> bool:
@@ -144,6 +166,32 @@ def _is_ordinary(tok: str, by_sound: bool = False) -> bool:
     """Whether a word is no part of a name. Only the third word of a name may go by sound in Roman
     letters: Abhi and Kaul are names, but sound like अभी (now) and कॉल (call)."""
     return (by_sound or is_devanagari(tok)) and _form(tok) in _ORDINARY
+
+
+def _in(tok: str, forms: frozenset[str]) -> bool:
+    return (fold_devanagari(tok) if is_devanagari(tok) else _sound(tok)) in forms
+
+
+def _says_something(tok: str) -> bool:
+    """Whether a word belongs to what is said about a client: "bolta", "khush", "batayega"."""
+    return tok not in lx.CLIENT_NAMES and (
+        _in(tok, _ABOUT_CLIENT) or _sound(tok).endswith(("ega", "enge", "egi")))
+
+
+def _is_about_client(tokens: Sequence[Token], texts: Sequence[str], i: int) -> bool:
+    """Whether the word behind "client" or "naam" is no name: "client बोल रहा है"."""
+    word, after, next_after = [*texts[i:i + 3], ",", ","][:3]
+    if after in ("mein", "me"):                 # "client Delhi mein hai"
+        return True
+    surname = _is_name(after) and not _says_something(after)
+    if texts[i - 1] == "naam" and (after == "hai" or surname and next_after == "hai"):
+        return False                            # "naam Abhi hai", "naam Abhi Sharma hai"
+    # A capital letter that the next word doesn't have is there on purpose: "client Amir hai".
+    title_case = i + 1 < len(tokens) and tokens[i + 1].surface[:1].isupper()
+    if tokens[i].surface[:1].isupper() and (surname or not title_case):
+        return False
+    return (_says_something(word) or after == word or _in(after, _HELPERS)
+            or after in ("kar", "ho") and _in(next_after, _HELPERS_BEHIND_KAR))
 
 
 def _is_full_name(first: Token, second: Token) -> bool:
@@ -190,7 +238,8 @@ def _name_end(tokens: Sequence[Token], texts: Sequence[str], start: int) -> int:
     end = start + 1
     while (end < min(start + 3, len(texts)) and _is_name(texts[end])
            and (tokens[end].surface[:1].isupper() or is_devanagari(texts[end]))
-           and not _is_ordinary(texts[end], by_sound=end == start + 2)):
+           and not _is_ordinary(texts[end], by_sound=end == start + 2)
+           and not (is_devanagari(texts[end]) and _says_something(texts[end]))):
         end += 1
     # Capital letters show how far a name goes. In Devanagari only the next word can.
     if is_devanagari(texts[end - 1]) and not _name_ends(texts, end):
@@ -212,7 +261,11 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
     texts = [t.text for t in tokens]
     n = len(texts)
     for i in range(n):
-        if texts[i] in ("client", "naam") and i + 1 < n and _is_name(texts[i + 1]):
+        if texts[i] in ("name", "नेम") and "client" in texts[max(i - 2, 0):i]:
+            texts[i] = "naam"                   # "client name Anil", "client ka name Anil hai"
+    for i in range(n):
+        if (texts[i] in ("client", "naam") and i + 1 < n and _is_name(texts[i + 1])
+                and not _is_about_client(tokens, texts, i + 1)):
             start = i + 1
             # "client Dr Anil Sharma": a full name goes without its title.
             if (_form(texts[start]) in _TITLES and start + 1 < n and _is_name(texts[start + 1])
@@ -580,6 +633,16 @@ def _classify_dates(w: _Work, found: list[dates.DateMatch], slots: dict, trace: 
 # Main entry
 # ---------------------------------------------------------------------------
 
+def _corrects_the_name(w: _Work, active_state: dict) -> bool:
+    """Whether "client Anil" corrects the name in the open deal. It does so on its own, also as
+    "client Anil hai, Suresh nahi", and in "nahi, client Anil hai, total 18000". With anything else,
+    such as work, it is about a deal of Anil's own."""
+    if w.toks[0] in lx.CORRECTION_WORDS:
+        return (lx.TRADE_NOUN_SET | lx.NAME_CONTEXT_SET).isdisjoint(w.toks)
+    old_name = {t.text for t in tokenize(active_state["client_name"])}
+    return lx.AROUND_A_NAME | old_name >= set(w.toks)
+
+
 def parse_utterance(text: str, today: Optional[datetime] = None,
                     active_state: Optional[dict] = None,
                     known_clients: Iterable[str] = ()) -> ParseResult:
@@ -624,11 +687,6 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
             if match[1] >= phonetic.DEFAULT_THRESHOLD:
                 slots["client_match"] = match[0]
             trace.append(f"client: '{client['display']}' vs '{match[0]}' ({match[1]:.2f})")
-        if (active_state and slots["client_match"] is None
-                and client["pattern"] not in ("client", "naam")):
-            # The open deal is another client's: its items and total have nothing to do with this.
-            active_state = None
-            trace.append("client: not among known deals, so the open deal does not count")
     elif active_state and active_state.get("client_name"):
         slots.update(client_name=active_state["client_name"], client_source="active",
                      client_match=active_state["client_name"])
@@ -643,6 +701,12 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
     # Steps 3-5: dates first (so their numbers are not read as money), then amounts.
     found_dates = _find_dates(w, today, trace)
     money = _find_money(w, res.warnings, trace)
+    if (client and active_state and slots["client_match"] is None
+            and (client["pattern"] not in ("client", "naam")
+                 or active_state.get("client_name") and not _corrects_the_name(w, active_state))):
+        # The open deal is another client's: its items and total have nothing to do with this.
+        active_state = None
+        trace.append("client: not among known deals, so the open deal does not count")
     chunks = _split_chunks(w)
     for m in money:
         m.chunk = w.chunk_of[m.start]

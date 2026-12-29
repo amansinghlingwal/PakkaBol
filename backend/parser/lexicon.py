@@ -221,6 +221,38 @@ NOT_THIRD_NAMES = frozenset("""
 NAMES_LIKE_WORDS = frozenset("""
     anna bano bari bhole diya gaya geet jahan jai jata leena meera rahi sat sayyad zara
 """.split())
+_VERBS = """
+    बोल कह चाह मांग पूछ सोच सुन समझ देख मान बता भेज रख रह मिल रुक चल उठ बैठ लौट भाग भूल बदल पहुंच
+    छोड़ टाल लड़ झगड़ चिल्ला घबरा मुकर पलट थक दिखा बुला करवा बनवा लगवा हटवा दे ले ला कर आ जा हो
+""".split()
+# What is said about a client is no name either: "client बोलता है", "client khush hai".
+ABOUT_CLIENT = ORDINARY_WORDS.union((verb + end for verb in _VERBS
+                                     for end in ("", "ता", "ते", "ती", "ना", "ने", "के", "कर")), """
+    माना माने मांगा मांगे सोचा समझा रुका रुके उठा बैठा बैठे लौटा भागा भूला पहुंचा पहुंचे बदला चाहा
+    maangta maangte maangti samaj
+    खुश नाराज परेशान राजी रेडी बिजी फ्री बीमार गुस्सा गुस्से टेंशन लेट मना सहमत संतुष्ट कन्फर्म एग्री
+    कैंसिल चेंज कंजूस गरीब चालाक सीधा अकेला अकेले गायब सेम रोज कभी अक्सर आजकल काफी उतना जितना
+    आधा फुल वही यही लगातार अचानक पे बजट डिमांड रिक्वेस्ट मर्जी झगड़ा बहस शिकायत कैश चेक मटेरियल
+    लोकेशन एड्रेस साइड तरफ विजिट ऑनलाइन व्हाट्सएप गांव शहर स्टेशन उधार बहाना रसीद याद अलग कोटेशन
+    इनवॉइस डेट बुकिंग फीडबैक रिव्यू कंप्लेंट कन्फ्यूज इंटरेस्टेड जीपे यूपीआई आयी शाम वीकेंड
+    संडे मंडे ट्यूसडे वेडनेसडे थर्सडे फ्राइडे सैटरडे
+    bohot bahot ekdum gaon humse humko
+    said says told asked asks asking wants want wanted needs need needed will would has had have was
+    can could may might agreed agrees agree confirmed confirm paid pays pay called calls call came
+    comes went gave gives took takes approved approve rejected refused accepted happy angry upset
+    busy ready late sick satisfied also just now then still not never only always again here there
+    from for with who which side number address location home meeting visit budget price payment
+    request demand approval cash cheque online message whatsapp material tension problem likes
+    liked decided changed change cancelled cancel sent keeps got same full station receipt quotation
+    estimate invoice date feedback review complaint confuse confused interested gpay upi weekend
+    plate प्लेट
+""".split())
+# Names that sound like one of these words, or like a verb in the future: "client Negi".
+CLIENT_NAMES = frozenset("""
+    anna anne bari challa chhabi dan dhenge gada ghani lad lata lee magar mall mane mankar mann manna
+    mega negi omega rahi rajji reddi regi saeed siddhi talla thakar thakkar vega vijeet vijit नेगी
+    shri shree shriman mandir श्री श्रीमान श्रीमती मिस्टर स्कूल मंदिर
+""".split())
 
 
 def words(table: Iterable[str]) -> frozenset[str]:
@@ -289,6 +321,13 @@ DEADLINE_WORDS = words(DEADLINE_KW)
 HONORIFIC_WORDS = words(HONORIFICS)
 TRADE_NOUN_SET = frozenset(TRADE_NOUNS)
 REPAIR_VERB_SET = frozenset(REPAIR_VERBS)
+# All that may stand around a name that only corrects the open deal: "nahi, iska client Anil hai".
+AROUND_A_NAME = CORRECTION_WORDS | frozenset("""
+    <client> , client naam ka ke ki hai hain ho hona hoga chahiye tha to kar karo kardo karna do rakho
+    rakh likho likh likhna badal badlo change is iska ye yeh ab deal haan arre are yaar please sahi
+    asli poora pura इस इसका यह ये होना करना लिखो लिख लिखना लिखिए बदल बदलो डील दीजिए कीजिए हाँ हां
+    अरे यार प्लीज तो असली
+""".split())
 UPPERCASE_SET = frozenset(UPPERCASE_WORDS)
 NAME_CONTEXT_SET = frozenset(NAME_CONTEXT_NOUNS)
 

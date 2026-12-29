@@ -173,7 +173,7 @@ Intent is detected by `parser.detect_intent()` (section 5.7) and applied by `tra
 Entry point: `parse_utterance(text, today, active_state, known_clients) -> ParseResult` where `ParseResult = {intent, slots, patch_ops, item_ops, warnings, trace}`. `trace` is a list of short strings, one per fired rule (for example `"amount 18500 -> total (kw: total)"`), and is returned to the client for an explainability panel. All functions are pure and unit-tested.
 
 ### 5.1 `normalize.py`
-1. Unicode NFC, lowercase, collapse whitespace, replace `—`, `–`, `:`, `;` with `,`.
+1. Unicode NFC, lowercase, collapse whitespace, replace `—`, `–`, `:`, `;` with `,`. Right behind `client`, `name` and `naam` they become a space (`client: Anil`).
 2. **Devanagari support (mandatory):** Web Speech `hi-IN` returns Devanagari. Convert Devanagari digits `०-९` to ASCII. Maintain a lexicon dict mapping common Devanagari tokens to their Roman canonical form: `नहीं→nahi`, `कल→kal`, `शाम→sham`, `सुबह→subah`, `परसों→parso`, `हज़ार/हजार→hazar`, `लाख→lakh`, `रुपये/रुपए→rupaye`, `सवा→sawa`, `डेढ़/डेढ→dedh`, `ढाई→dhai`, `साढ़े→sadhe`, `पौने→paune`, `टोटल→total`, `एडवांस→advance`, `और→aur`, `भी→bhi`, `हटा दो→hata do`, `कर दो→kar do`, `अगले→agle`, `सोमवार→somwar` (and the other weekdays), plus Devanagari spellings of all number words 1 to 100 and the item words in `lexicon.py`. For tokens not in the table, leave them as-is (they simply will not match). Document this limit in the README.
 3. Strip fillers: `ji`, `jee`, `bhaiya`, `bhai`, `sahab`, `saab`, `sir`, `madam`, `uh`, `um`, `acha`, `theek hai`, `matlab` (kept as a correction marker, see 5.6). Honorifics are stripped **after** client extraction, which keeps them for display (`"Ramesh ji"`).
 4. Tokenizer returns tokens with character offsets, so numbers and dates can be located by position.
@@ -249,7 +249,7 @@ Keyword tables, all lists of Roman + Devanagari-normalised forms:
 - `REVISION_KW`: `par ab`, `lekin ab`, `ab`, `ab total`, `badal ke`, `change karke`, `ab se`.
 - `UNDO_KW`: undo, `wapas`, `pichla`, `last change`, `pehle jaisa`, `cancel last`. `REDO_KW`: redo, `phir se lagao`.
 - `DISCOUNT_KW` (minus): kam, ghata, discount, off, chhoot, `kam kar do`. `EXTRA_KW` (plus): badha, extra, upar se, `aur de dunga`.
-- Name prefixes/suffixes: `ji, jee, bhai, bhaiya, sahab, saab, sir, madam, mam`. Name context patterns: `<Name> (ji)? (ke|ki|ka) (ghar|dukaan|shop|office|kaam|event|shaadi)`, `client <Name>`, `<Name> (ji)? se baat`, `naam <Name> hai`. `<Name>` has up to three words, each with a capital letter or in Devanagari, and `bhai` can stand inside it (`Ramesh Bhai Patel`). Words from `NAME_BLOCKLIST` and `ORDINARY_WORDS` are no part of a name.
+- Name prefixes/suffixes: `ji, jee, bhai, bhaiya, sahab, saab, sir, madam, mam`. Name context patterns: `<Name> (ji)? (ke|ki|ka) (ghar|dukaan|shop|office|kaam|event|shaadi)`, `client <Name>`, `<Name> (ji)? se baat`, `naam <Name> hai`. `<Name>` has up to three words, each with a capital letter or in Devanagari, and `bhai` can stand inside it (`Ramesh Bhai Patel`). Words from `NAME_BLOCKLIST` and `ORDINARY_WORDS` are no part of a name. Behind `client` and `naam` that also goes for `ABOUT_CLIENT` (`client khush hai`), unless a capital letter shows a name (`client Happy hai`). `client name <Name>` works like `naam <Name>`.
 - `ITEM_GLOSS`: at least 30 entries mapping Hinglish item words to `{en, hi}` for bilingual receipts, for example `wiring → {Wiring, वायरिंग}`, `fan → {Fan, पंखा}`, `tile → {Tile work, टाइल का काम}`, `plumbing → {Plumbing, प्लंबिंग}`, `paint → {Painting, पेंटिंग}`, `silai → {Stitching, सिलाई}`, `catering → {Catering, खानपान}`, `decoration → {Decoration, सजावट}`, `balcony → {Balcony, बालकनी}`, `logo → {Logo design, लोगो डिज़ाइन}`, `website → {Website, वेबसाइट}`. Unknown items are printed as spoken.
 - `TRADE_NOUNS`: the item-head words used by item extraction (wiring, fitting, installation, repair, painting, polish, silai, stitching, catering, decoration, design, shoot, editing, fan, light, switch, tile, plumbing, pipe, cement, plaster, ...).
 
@@ -274,7 +274,7 @@ Run the steps in this order. Each step appends to `trace`.
 Evaluate in this exact order, first match wins:
 1. `UNDO_KW` at the start of the utterance or alone → `undo`. `REDO_KW` → `redo`.
 2. No active deal → `new_deal`.
-3. A client name is present and `best_match(...)` against all known clients scores below 0.80 → `new_deal`. The text is then read as if no deal was active.
+3. A client name is present and `best_match(...)` against all known clients scores below 0.80 → `new_deal`. The text is then read as if no deal was active. Two exceptions: `client <X>` or `naam <X> hai` on its own corrects the name (`set_client` in 5.8), and an active deal without a client takes the name.
 4. The utterance contains item ops (add/remove triggers or new `TRADE_NOUN` chunks) → `scope_change`.
 5. Otherwise, if it matches the patch grammar (5.8) → `patch`.
 6. Otherwise → `no_change`.
@@ -294,7 +294,7 @@ Each row produces a `patch_op`. Numbers use 5.2, dates use 5.3.
 | `advance nahi`, `koi advance nahi`, `advance hata do` | `set_advance(0)` |
 | `advance <date> tak` | `set_advance_by(date)` |
 | `deadline <date>`, `<date> tak kar do`, `kaam <date> tak` | `set_deadline(date)` |
-| `naam <X> hai`, `client <X>` | `set_client(X)` |
+| `naam <X> hai`, `client <X>` on its own; `nahi, client <X> hai` also with a total or a date | `set_client(X)` |
 | `<item> hata do`, `<item> nikal do`, `<item> nahi chahiye` | `remove_item(item)` (phonetic match, threshold 0.80; below it emit `ITEM_NOT_FOUND`) |
 | `<item> ka N kar do` | `set_item_amount(item, N)`, then total is recomputed by I1 |
 
