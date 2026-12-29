@@ -163,6 +163,17 @@ NAME_BLOCKLIST = [
     "aapke", "tum", "kaam", "balcony", "kitchen", "bathroom", "sab", "kis", "kaun",
     "unke", "inke", "apne", "apna", "dusre", "naye", "purane",
 ]
+# Words that are often said right before a name and that the Devanagari lexicon doesn't map, so
+# "हमारे रमेश जी" is not taken for a first name and a surname.
+NOT_FIRST_NAMES = frozenset("""
+    मेरा मेरी मेरे हमारा हमारी हमारे अपना अपनी अपने उसका उसकी उसके इसका इसकी इसके उनका उनकी उनके
+    इनका इनकी इनके आपका आपकी आपके मैं मैंने हम हमने मुझे हमें तुम आप यह ये वह वो इस उस उन इन सब
+    सभी नए नये नई पुराने पुरानी दूसरे दूसरी वाले वाली हाँ हां अरे यार सुनो सुनिए देखो देखिए लिखो
+    लिखिए लिख लो बोलो बताओ चलो हेलो हैलो नमस्ते तो कि फिर अभी बाकी यहाँ यहां वहाँ वहां साथ लिए
+    गया गई गए हूँ हूं रहा रहे रही श्री श्रीमान श्रीमती मिस्टर ग्राहक कस्टमर पार्टी डील सौदा
+    ऑर्डर आर्डर नोट ओके उन्होंने क्योंकि इसलिए मगर या अगर जब बस सामने जल्दी प्लीज छत दीवार गेट
+    पुताई सफाई सीलिंग करवाना लगवाना बनवाना
+""".split())
 
 
 def words(table: Iterable[str]) -> frozenset[str]:

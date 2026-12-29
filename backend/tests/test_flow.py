@@ -239,6 +239,48 @@ def test_known_client_switches_deal(client):
     assert r["deal_id"] == d1 and r["state"]["current_total"] == 16000
 
 
+def totals(client):
+    return {d["client_name"]: d["current_total"] for d in client.get("/api/deals").json()}
+
+
+@pytest.mark.parametrize("surname", ["", " शर्मा"])
+def test_clients_in_hindi_letters_are_told_apart(client, surname):
+    ramesh = post(client, f"रमेश{surname} जी के घर वायरिंग, टोटल 15000")["deal_id"]
+    suresh = post(client, f"सुरेश{surname} जी के घर पेंटिंग, टोटल 9000", ramesh)
+    assert suresh["intent"] == "new_deal"
+    assert totals(client) == {f"रमेश{surname} जी": 15000, f"सुरेश{surname} जी": 9000}
+    r = post(client, f"रमेश{surname} भाई के घर का काम, टोटल 16000 कर दो", suresh["deal_id"])
+    assert r["deal_id"] == ramesh
+    assert totals(client) == {f"रमेश{surname} जी": 16000, f"सुरेश{surname} जी": 9000}
+
+
+def test_items_in_hindi_letters_are_told_apart(client):
+    r = post(client, "रमेश जी के घर छत की वायरिंग 3000 और गैराज की वायरिंग 4000")
+    r = post(client, "गैराज की वायरिंग हटा दो", r["deal_id"])
+    assert {i["item"]: i["status"] for i in r["state"]["work_items"]} == {
+        "छत ki wiring": "unchanged", "गैराज ki wiring": "removed"}
+    assert r["state"]["current_total"] == 3000
+
+
+def test_client_typed_in_roman_and_spoken_in_hindi_is_one_client(client):
+    deal = post(client, preset(0))["deal_id"]
+    r = post(client, "रमेश जी के घर का काम, टोटल 16000 कर दो", deal)
+    assert r["deal_id"] == deal and totals(client) == {"Ramesh ji": 16000}
+
+
+def test_two_deals_with_the_same_client_in_two_scripts(client):
+    typed = post(client, "Ramesh ji ke ghar wiring, total 15000")["deal_id"]
+    spoken = post(client, "रमेश जी के घर पेंटिंग, टोटल 9000")["deal_id"]
+    other = post(client, "Suresh ji ke ghar tile, total 5000")["deal_id"]
+    # The open deal keeps its client, whatever the honorific or the script.
+    for open_deal in (typed, spoken):
+        for name in ("Ramesh bhai ke ghar", "रमेश भाई के घर"):
+            assert post(client, f"{name}, advance 500", open_deal)["deal_id"] == open_deal
+    # From another deal, the exact spelling decides.
+    assert post(client, "Ramesh ji ke ghar, advance 600", other)["deal_id"] == typed
+    assert post(client, "रमेश जी के घर, advance 600", other)["deal_id"] == spoken
+
+
 def test_known_client_without_active_deal_starts_new_deal(client):
     d1 = post(client, preset(0))["deal_id"]
     r = post(client, preset(0))

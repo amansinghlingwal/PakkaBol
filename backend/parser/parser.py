@@ -124,6 +124,20 @@ def _is_name(tok: str) -> bool:
     return (tok.isascii() and tok.isalpha()) or is_devanagari(tok)
 
 
+def _is_full_name(first: Token, second: Token) -> bool:
+    """First name and surname: both with a capital letter, or in Devanagari, which has none."""
+    if is_devanagari(first.text) and is_devanagari(second.text):
+        return first.text not in lx.NOT_FIRST_NAMES
+    return first.surface[:1].isupper() and second.surface[:1].isupper()
+
+
+def _name_ends(texts: Sequence[str], j: int) -> bool:
+    """Whether a name can end in front of texts[j]: at 'ji', 'hai', 'ke ghar', a comma or the end."""
+    return (j == len(texts) or texts[j] in lx.HONORIFIC_WORDS or texts[j] in ("hai", ",")
+            or texts[j] in POSSESSIVES and j + 1 < len(texts)
+            and texts[j + 1] in lx.NAME_CONTEXT_SET and texts[j + 1] not in WEAK_CONTEXT)
+
+
 def _display(tok: Token) -> str:
     s = tok.surface
     return s[:1].upper() + s[1:].lower() if s.isascii() else s
@@ -140,7 +154,9 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
     for i in range(n):
         if texts[i] in ("client", "naam") and i + 1 < n and _is_name(texts[i + 1]):
             start, j = i + 1, i + 2
-            if j < n and _is_name(texts[j]) and tokens[j].surface[:1].isupper():
+            if j < n and _is_name(texts[j]) and (
+                    tokens[j].surface[:1].isupper()
+                    or is_devanagari(texts[j]) and _name_ends(texts, j + 1)):
                 j += 1
             name_end = j
             if j < n and texts[j] in lx.HONORIFIC_WORDS:
@@ -170,8 +186,7 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
             return _client_record(tokens, i, i + 1, j, "honorific", span_start=i)
         if pattern:
             start = i
-            if (i > 0 and _is_name(texts[i - 1]) and tokens[i - 1].surface[:1].isupper()
-                    and tokens[i].surface[:1].isupper()):
+            if i > 0 and _is_name(texts[i - 1]) and _is_full_name(tokens[i - 1], tokens[i]):
                 start = i - 1
             return _client_record(tokens, start, i + 1, j + 2, pattern, span_start=start)
     return None
@@ -527,6 +542,9 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
         slots.update(client_name=client["display"], client_source="spoken",
                      client_pattern=client["pattern"])
         trace.append(f"client: '{client['display']}' (pattern: {client['pattern']})")
+        # Of clients that sound the same, prefer the open deal's, then the one spelled this way.
+        active_name = active_state.get("client_name") if active_state else None
+        known.sort(key=lambda name: (name != active_name, name != client["display"]))
         match = phonetic.best_match(client["display"], known, threshold=0.0) if known else None
         if match:
             slots["client_score"] = round(match[1], 2)

@@ -6,7 +6,7 @@ import pytest
 
 from backend.parser.phonetic import (
     best_item_match, best_match, collapse_repeats, damerau_levenshtein,
-    indic_key, item_similarity, name_similarity, similarity,
+    indic_key, item_similarity, name_similarity, romanize, similarity,
 )
 
 MUST_MATCH = [
@@ -16,9 +16,17 @@ MUST_MATCH = [
     ("Mohd", "Mohammad"), ("Mohd", "Muhammad"), ("Mohd", "Mohammed"),
     ("Mohammad", "Muhammad"), ("Mohammad", "Mohammed"), ("Muhammad", "Mohammed"),
     ("Kumar", "Kumaar"), ("Singh", "Sing"), ("Venkat", "Wenkat"), ("Khan", "Kaan"),
+    # Speech-to-text writes names in Hindi letters, typed ones are often in Roman letters.
+    ("रमेश", "Ramesh"), ("रमेश जी", "Ramesh"), ("रमेश जी", "रमेश भाई"), ("शर्मा साहब", "Sharma sir"),
+    ("राजकुमार", "Rajkumar"), ("सलमान", "Salman"), ("मोहम्मद", "Mohd"), ("सिंह", "Singh"),
+    ("लक्ष्मी", "Laxmi"), ("ज्ञानेश", "Gyanesh"), ("अरोड़ा", "Arora"), ("कृष्णा", "Krishna"),
+    ("दीपक", "Deepak"), ("कैलाश", "Kailash"), ("फ़ातिमा", "Fatima"), ("संजय", "Sanjay"),
 ]
 
-MUST_NOT_MATCH = [("Ramesh", "Rakesh"), ("Suresh", "Mahesh"), ("Sharma", "Verma")]
+MUST_NOT_MATCH = [
+    ("Ramesh", "Rakesh"), ("Suresh", "Mahesh"), ("Sharma", "Verma"),
+    ("रमेश", "सुरेश"), ("रमेश", "राकेश"), ("सुरेश", "महेश"), ("शर्मा", "वर्मा"), ("रमेश", "Suresh"),
+]
 
 
 @pytest.mark.parametrize("a,b", MUST_MATCH)
@@ -51,6 +59,14 @@ def test_key_shape():
     assert indic_key("") == ""
 
 
+@pytest.mark.parametrize("hindi,roman", [
+    ("कमल", "Kamal"), ("राजकुमार", "Rajkumar"), ("मनमोहन", "Manmohan"), ("गढ़वाल", "Garhwal"),
+    ("ज़ाकिर", "Zakir"), ("कौशल", "Kaushal"), ("ऋषि", "Rishi"), ("चाँद", "Chand"),
+])
+def test_hindi_letters_read_like_the_usual_roman_spelling(hindi, roman):
+    assert romanize(hindi) == romanize(roman)
+
+
 def test_damerau_levenshtein():
     assert damerau_levenshtein("", "abc") == 3
     assert damerau_levenshtein("abc", "abc") == 0
@@ -80,6 +96,17 @@ def test_similarity_bounds():
     assert similarity("ramesh", "ramesh") == 1.0
     assert 0.0 <= similarity("abc", "xyz") <= 1.0
     assert similarity("", "") == 1.0
+    # A script it can't read, here Tamil: the same only if every letter is.
+    assert similarity("முருகன்", "முருகன்") == 1.0
+    assert similarity("முருகன்", "குமார்") == 0.0
+
+
+@pytest.mark.parametrize("pair,letters", [("ta", 100), ("तप", 66)])
+def test_only_the_start_of_an_endless_name_is_compared(pair, letters):
+    # Two letters of Devanagari take up to three in Roman, so it stops there a third earlier.
+    start = pair * (letters // 2)
+    assert name_similarity(start + pair[0], start + "z") == 1.0
+    assert name_similarity(start[:-2] + pair[0], start[:-2] + "z") < 1.0
 
 
 def test_best_match_picks_closest():

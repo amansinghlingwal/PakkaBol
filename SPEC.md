@@ -222,7 +222,7 @@ Must pass, with `today = Fri 2026-11-27`: `kal sham → 2026-11-28 18:00`; `pars
 
 ### 5.4 `phonetic.py` — Indic Soundex and fuzzy matching
 
-Implement `indic_key(word) -> str` as an Indic-aware phonetic key, applied to Roman text after lowercasing:
+Implement `indic_key(word) -> str` as an Indic-aware phonetic key, applied to Roman text after lowercasing. Devanagari is first spelled the way it sounds (`राजकुमार→rajkumar`), so a spoken name matches a typed one:
 1. Collapse repeated letters (`rameshh→ramesh`, `guptaa→gupta`).
 2. Normalise aspirates and digraphs: `bh→b`, `dh→d`, `gh→g`, `kh→k`, `th→t`, `ph→p`, `chh→c`, `ch→c`, `sh/ś/ṣ→s`, `ck→k`, `q→k`, `z→j`, `w→v`, `y` between vowels kept as `y`.
 3. Vowel classes: `ee/ii/i/y(final)→i`, `oo/uu/u→u`, `aa/a→a`, `ai/ae/e→e`, `au/ao/o→o`.
@@ -231,7 +231,7 @@ Implement `indic_key(word) -> str` as an Indic-aware phonetic key, applied to Ro
 
 Provide `damerau_levenshtein(a, b)` and `similarity(a, b) -> float` (0 to 1) combining 0.5 × exact-key match + 0.5 × (1 − normalised edit distance on the Roman strings after step 1 to 3). Expose `best_match(name, candidates, threshold=0.80)`.
 
-Must-match pairs (in `test_phonetic.py`): `Ramesh / Rameshh / Ramesh jee`, `Sharma / Sarma / Sharmaa`, `Suresh / Sureshh`, `Mohd / Mohammad / Muhammad / Mohammed`, `Kumar / Kumaar`, `Singh / Sing`, `Venkat / Wenkat`, `Khan / Kaan`. Must **not** match: `Ramesh / Rakesh`, `Suresh / Mahesh`, `Sharma / Verma`.
+Must-match pairs (in `test_phonetic.py`): `Ramesh / Rameshh / Ramesh jee`, `Sharma / Sarma / Sharmaa`, `Suresh / Sureshh`, `Mohd / Mohammad / Muhammad / Mohammed`, `Kumar / Kumaar`, `Singh / Sing`, `Venkat / Wenkat`, `Khan / Kaan`, `रमेश / Ramesh`, `राजकुमार / Rajkumar`. Must **not** match: `Ramesh / Rakesh`, `Suresh / Mahesh`, `Sharma / Verma`, `रमेश / सुरेश`.
 
 The same function matches work items (`balcony wiring` ≈ `balkani wiring`) via per-token similarity averaged over the longer item's tokens.
 
@@ -255,7 +255,7 @@ Keyword tables, all lists of Roman + Devanagari-normalised forms:
 
 Run the steps in this order. Each step appends to `trace`.
 1. Normalise (5.1). Detect an **undo/redo** early exit.
-2. **Client name:** apply the name-context patterns. Keep the surface form with honorific (`"Ramesh ji"`) for display, and use the stripped form for matching. If the active deal has a client and none is spoken, use the active deal's.
+2. **Client name:** apply the name-context patterns. Keep the surface form with honorific (`"Ramesh ji"`) for display, and use the stripped form for matching. If the active deal has a client and none is spoken, use the active deal's. Of known clients that sound the same, take the active deal's, then the one spelled the same way.
 3. **Amount extraction** (5.2). For each money span, assign a **slot** by scanning ±3 tokens:
    - `TOTAL_KW` → `current_total`.
    - `ADVANCE_KW` → `advance_due`.
