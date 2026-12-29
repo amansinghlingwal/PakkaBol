@@ -219,7 +219,7 @@ NOT_THIRD_NAMES = frozenset("""
 """.split())
 # First names that only sound like one of the words above: Meera like मेरा, Anna like आना.
 NAMES_LIKE_WORDS = frozenset("""
-    anna bano bari bhole diya gaya geet jahan jai jata leena meera rahi sat sayyad zara
+    anna bano bari bhole diya gaya geet jahan jai jata leena meera rahi sat sattar sayyad zara
 """.split())
 _VERBS = """
     बोल कह चाह मांग पूछ सोच सुन समझ देख मान बता भेज रख रह मिल रुक चल उठ बैठ लौट भाग भूल बदल पहुंच
@@ -321,6 +321,10 @@ DEADLINE_WORDS = words(DEADLINE_KW)
 HONORIFIC_WORDS = words(HONORIFICS)
 TRADE_NOUN_SET = frozenset(TRADE_NOUNS)
 REPAIR_VERB_SET = frozenset(REPAIR_VERBS)
+# Surnames that are number words too: "Ramesh Das ji", but "das hazar".
+NAMES_LIKE_NUMBERS = frozenset("das panda sattar bais satra chauvan".split())
+# Behind these a number belongs to an address: "flat number das ke ghar".
+ADDRESS_WORDS = frozenset("number nambar sector block flat plot gali ward room".split())
 # All that may stand around a name that only corrects the open deal: "nahi, iska client Anil hai".
 AROUND_A_NAME = CORRECTION_WORDS | frozenset("""
     <client> , client naam ka ke ki hai hain ho hona hoga chahiye tha to kar karo kardo karna do rakho

@@ -196,6 +196,11 @@ The spec left these open, or this build interprets it as follows:
   client of the open deal. A list keeps such words out, and "raha hai" or "kar diya" gives away a verb
   that is not in it. Any other word becomes a client, also in "client doctor hai". A name that is a
   word as well needs a capital letter: "client Happy hai" is a client, "client happy hai" is not.
+- **"Das" is a surname and the number ten.** "Ramesh Das ji ke ghar" is a client, "das hazar" is an
+  amount. Panda (15), Satra (17), Bais (22), Chauvan (54) and Sattar (70) work the same way. "client Das
+  painting 7000" is about a client and "client das fan chahiye" about ten fans: there the capital
+  letter decides. "das ji" in small letters changes nothing, because it can be the answer "ten, sir".
+  In Hindi letters the two are spelled differently (दास and दस).
 - **A name + honorific opening a clause is a client,** even without "ke ghar": "Ramesh Ji ghar ka
   kaam…". This applies only at the start of the utterance or right after a comma, so "kaam karna hai
   Ramesh ji" or "theek hai ji" don't invent clients. Behind two or three words only "ji" counts,
