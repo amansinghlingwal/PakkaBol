@@ -210,6 +210,17 @@ ORDINARY_WORDS = frozenset("""
     रेलिंग सीढ़ी लोहा लकड़ी ईंट रेत मार्बल पत्थर ग्रिल जाली बोरिंग हॉल आंगन पानी बिजली गाड़ी
     आदमी प्राइस लास्ट
 """.split())
+# These can stand in front of a surname ("डॉक्टर शर्मा जी"), but are no third word in front of a full
+# name: titles, and "दिया", which is "gave" more often than Diya.
+NOT_THIRD_NAMES = frozenset("""
+    डॉ डॉक्टर पंडित मास्टर सेठ प्रोफेसर इंजीनियर वकील एडवोकेट मैनेजर ठेकेदार मिस्त्री बिल्डर मालिक
+    पड़ोसी दोस्त दीदी बहन आंटी अंकल चाचा मामा भाभी प्रधान दिया dr doctor mr mister mrs ms miss
+    engineer professor advocate manager builder master uncle aunty
+""".split())
+# First names that only sound like one of the words above: Meera like मेरा, Anna like आना.
+NAMES_LIKE_WORDS = frozenset("""
+    anna bano bari bhole diya gaya geet jahan jai jata leena meera rahi sat sayyad zara
+""".split())
 
 
 def words(table: Iterable[str]) -> frozenset[str]:
