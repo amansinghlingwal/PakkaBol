@@ -262,6 +262,81 @@ def test_client_patterns():
     assert parse("ramesh ke ghar ka kaam").slots["client_name"] == "Ramesh"
 
 
+@pytest.mark.parametrize("text,name", [
+    ("Anil Kumar Sharma ji ke ghar wiring 5000", "Anil Kumar Sharma ji"),
+    ("Kal Anil Kumar Sharma ke ghar wiring 5000", "Anil Kumar Sharma"),
+    ("Anil Kumar Sharma ji se baat hui, wiring 5000", "Anil Kumar Sharma ji"),
+    ("Anil Kumar Sharma ji ka kaam, wiring 5000", "Anil Kumar Sharma ji"),
+    ("Anil Kumar Sharma ji, wiring 5000", "Anil Kumar Sharma ji"),
+    ("Anil Sharma ji, wiring 5000", "Anil Sharma ji"),
+    ("client Anil Kumar Sharma, wiring 5000", "Anil Kumar Sharma"),
+    ("client Anil Kumar Sharma ji wiring 5000", "Anil Kumar Sharma ji"),
+    ("client Dr Anil Kumar Sharma, wiring 5000", "Anil Kumar Sharma"),
+    ("client Dr Sharma, wiring 5000", "Dr Sharma"),
+    ("wiring 5000, naam Anil Kumar Sharma hai", "Anil Kumar Sharma"),
+    ("Ramesh Bhai Patel ke ghar wiring 5000", "Ramesh Bhai Patel"),
+    ("Kal Ramesh bhai Patel ke ghar wiring 5000", "Ramesh Bhai Patel"),
+    ("Ramesh Bhai Patel, wiring 5000", "Ramesh Bhai Patel"),
+    ("Ramesh Bhai Patel ji ke ghar wiring 5000", "Ramesh Bhai Patel ji"),
+    ("Ramesh Bhai Patel se baat hui, wiring 5000", "Ramesh Bhai Patel"),
+    ("client Ramesh Bhai Patel, wiring 5000", "Ramesh Bhai Patel"),
+    # The first word of a sentence has a capital letter too.
+    ("Suno Anil Sharma ji ke ghar wiring 5000", "Anil Sharma ji"),
+    ("Suno Anil ji ke ghar wiring 5000", "Anil ji"),
+    ("Dr Anil Sharma ji ke ghar wiring 5000", "Anil Sharma ji"),
+    ("Dr Sharma ji ke ghar wiring 5000", "Dr Sharma ji"),
+    ("Abhi Anil Sharma ji ke ghar wiring 5000", "Anil Sharma ji"),
+    ("Abhi Sharma ji ke ghar wiring 5000", "Abhi Sharma ji"),
+    # These only sound like "mera", "gaya" and "call".
+    ("Meera Kumari Sharma ji ke ghar wiring 5000", "Meera Kumari Sharma ji"),
+    ("Gaya Prasad Sharma ji ke ghar wiring 5000", "Gaya Prasad Sharma ji"),
+    ("Kaul ji, wiring 5000", "Kaul ji"), ("client Anil Kaul, wiring 5000", "Anil Kaul"),
+    # Three words at most.
+    ("Suno Anil Kumar Singh Sharma ji ke ghar wiring 5000", "Kumar Singh Sharma ji"),
+    ("client Anil Kumar Singh Sharma, wiring 5000", "Anil Kumar Singh"),
+])
+def test_full_names(text, name):
+    r = parse(text)
+    assert r.slots["client_name"] == name
+    assert [(o["item"], o["amount"]) for o in r.item_ops] == [("Wiring", 5000)]
+
+
+@pytest.mark.parametrize("text,name", [
+    # Speech-to-text writes some words with a capital letter for no reason.
+    ("client Anil Sharma Abhi wiring 5000", "Anil Sharma"),
+    ("Ramesh Bhai Wiring, total 5000", "Ramesh bhai"),
+    ("client Anil jhoomar 5000", "Anil"), ("Suresh bhai jhoomar, wiring 5000", "Suresh bhai"),
+    ("client अनिल बरामदे की वायरिंग 5000", "अनिल"), ("client रमेश बरामदे का काम 5000", "रमेश"),
+    ("client रमेश तैयार है, वायरिंग 5000", "रमेश"), ("रमेश भाई नाराज है, वायरिंग 5000", "रमेश भाई"),
+    ("रमेश भाई बरामदे की वायरिंग 5000", "रमेश भाई"), ("सुरेश भाई सुनो, वायरिंग 5000", "सुरेश भाई"),
+])
+def test_the_word_behind_a_name_is_no_part_of_it(text, name):
+    assert parse(text).slots["client_name"] == name
+
+
+@pytest.mark.parametrize("text", [
+    "Haan ji, total 18000 kar do", "haan ji total 18000 kar do", "हाँ जी, टोटल 18000 कर दो",
+    "Arre bhai total 18000 kar do", "सुनो भाई टोटल 18000 कर दो", "Namaste ji, total 18000 kar do",
+    "Ram Ram ji, total 18000 kar do", "मान जाओ भाई टोटल 18000 कर दो",
+    "Good Morning Sir, total 18000 kar do", "Jai Hind ji, total 18000 kar do",
+    "मान जाइए सर, टोटल 18000 कर दो", "भगवान कसम साहब, टोटल 18000 कर दो",
+    # Whoever is spoken to like this already has a deal, the open one.
+    "Bilkul Ramesh ji, total 18000 kar do", "नमस्ते रमेश जी टोटल 18000 कर दो",
+])
+def test_polite_words_are_no_client(text):
+    r = parse(text, V2, KNOWN)
+    assert r.intent == "patch"
+    assert r.slots["client_name"] == "Ramesh ji" and r.slots["current_total"] == 18000
+
+
+@pytest.mark.parametrize("text,name", [
+    ("डॉक्टर साहब के घर वायरिंग 5000", "डॉक्टर साहब"), ("Doctor sahab, wiring 5000", "Doctor sahab"),
+    ("पंडित जी, वायरिंग 5000", "पंडित जी"),
+])
+def test_a_title_can_stand_for_the_client(text, name):
+    assert parse(text).slots["client_name"] == name
+
+
 # ---------------------------------------------------------------------------
 # Devanagari input
 # ---------------------------------------------------------------------------
@@ -295,9 +370,22 @@ def test_devanagari_patch_and_digits():
     ("client रमेश शर्मा, वायरिंग 5000", "रमेश शर्मा"),
     ("नाम रमेश शर्मा है", "रमेश शर्मा"),
     ("वायरिंग 5000, client रमेश शर्मा", "रमेश शर्मा"),
+    ("रमेश शर्मा जी वायरिंग 5000", "रमेश शर्मा जी"),
+    ("कल अनिल कुमार शर्मा जी के घर वायरिंग 5000", "अनिल कुमार शर्मा जी"),
+    ("अनिल कुमार शर्मा जी से बात हुई, वायरिंग 5000", "अनिल कुमार शर्मा जी"),
+    ("अनिल कुमार शर्मा जी वायरिंग 5000", "अनिल कुमार शर्मा जी"),
+    ("client अनिल कुमार शर्मा, वायरिंग 5000", "अनिल कुमार शर्मा"),
+    ("नाम अनिल कुमार शर्मा है", "अनिल कुमार शर्मा"),
+    ("रमेश भाई पटेल के घर वायरिंग 5000", "रमेश भाई पटेल"),
     # A word that only stands in front of the name or behind it is not part of it.
     ("हमारे रमेश जी के घर वायरिंग 5000", "रमेश जी"),
     ("अरे सुनो रमेश जी के घर वायरिंग 5000", "रमेश जी"),
+    ("सुरेश ने रमेश जी के घर वायरिंग 5000", "रमेश जी"),
+    ("शायद रमेश शर्मा जी के घर वायरिंग 5000", "रमेश शर्मा जी"),
+    ("डॉक्टर रमेश शर्मा जी के घर वायरिंग 5000", "रमेश शर्मा जी"),
+    ("डॉक्टर शर्मा जी के घर वायरिंग 5000", "डॉक्टर शर्मा जी"),
+    ("अरे सुरेश भाई रमेश जी के घर वायरिंग 5000", "रमेश जी"),
+    ("अरे सुरेश भाई रमेश साहब के घर वायरिंग 5000", "रमेश साहब"),
     ("client रमेश छत की वायरिंग 5000", "रमेश"),
     ("client रमेश छत का काम 5000", "रमेश"),
 ])

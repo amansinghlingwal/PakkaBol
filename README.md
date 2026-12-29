@@ -134,8 +134,10 @@ clearing the browser's storage starts a fresh, empty history.
   slot keywords and about 60 common item words are mapped to Roman. Any other Devanagari word passes
   through unchanged and simply won't match a keyword. Client names spoken in Devanagari are kept as
   spoken ("रमेश जी") and compared by their sound, so "Ramesh ji" is the same client.
-- **A client's name has at most two words.** "Anil Kumar Sharma ji" is saved as "Kumar Sharma ji".
-  Typed without capital letters only the last word counts: "ramesh sharma ji" becomes "Sharma ji".
+- **A client's name has at most three words.** "Anil Kumar Singh Sharma ji" is saved as "Kumar Singh
+  Sharma ji". Typed without capital letters only the last word counts: "ramesh sharma ji" becomes
+  "Sharma ji". A short form is another client: "Anil Sharma ji" doesn't find the deal of "Anil Kumar
+  Sharma ji".
 - **The mic needs a network in Chrome.** Chrome's `SpeechRecognition` sends audio to Google's servers,
   and the mic needs a secure context (`localhost` qualifies). Offline, use OS keyboard dictation, Wispr
   Flow, typing or the demo chips. These all go through the same textarea, so the full flow works with
@@ -181,11 +183,19 @@ The spec left these open, or this build interprets it as follows:
 - **Names and items in Devanagari are spelled out in Roman before they are compared.** "राजकुमार" is
   read as "rajkumar", without the "a" that nobody says. If two clients sound the same, the one whose
   deal is open wins, then the one spelled the same way.
-- **Two Devanagari words before "जी के घर" are a first name and a surname.** There are no capital
-  letters to go by, so a short list keeps out words like "हमारे" and "अरे".
+- **Up to three Devanagari words before "जी के घर" are one name.** There are no capital letters to go
+  by, so a list keeps out words like "हमारे" and "अरे". In Roman letters each word of a name needs a
+  capital letter, and the list keeps out "Suno", which has one because it starts the sentence.
+- **A title is kept only in front of a surname.** "Dr Sharma ji" is saved like that, "Dr Anil Sharma ji"
+  as "Anil Sharma ji".
+- **"Bhai" can be part of a name.** "Ramesh Bhai Patel ke ghar" is a client with three names, while
+  "Ramesh bhai ke ghar" stays Ramesh with an honorific.
+- **Two names are as similar as their two worst words.** Anil Kumar Sharma and Sunil Kumar Sharma have
+  two of three words in common and are still two clients.
 - **A name + honorific opening a clause is a client,** even without "ke ghar": "Ramesh Ji ghar ka
   kaam…". This applies only at the start of the utterance or right after a comma, so "kaam karna hai
-  Ramesh ji" or "theek hai ji" don't invent clients.
+  Ramesh ji" or "theek hai ji" don't invent clients. Behind two or three words only "ji" counts,
+  because "maan jaiye sir" (please agree, sir) is no name.
 - **Devices are items, and "sahi karna" means repair.** TV, laptop, mobile, fridge, cooler, washing
   machine, printer, CCTV, motor and similar words count as work items. A following
   "sahi / theek / repair / marammat" makes the item "<device> repair" (or "servicing"). This also

@@ -14,7 +14,9 @@ from typing import Any, Iterable, Optional, Sequence, Union
 
 from . import dates, numbers, phonetic
 from . import lexicon as lx
-from .normalize import FILLER_WORDS, Token, is_devanagari, strip_fillers, tokenize
+from .normalize import (
+    FILLER_WORDS, Token, fold_devanagari, is_devanagari, strip_fillers, tokenize,
+)
 
 CLIENT_PH = "<client>"
 DATE_PH = "<date>"
@@ -119,24 +121,81 @@ _NOT_NAMES = (
 )
 
 
+def _form(tok: str) -> str:
+    """How a word is looked up in the lists below: as spelled in Devanagari, by sound in Roman."""
+    return fold_devanagari(tok) if is_devanagari(tok) else phonetic.romanize(tok)
+
+
+def _forms(table: Iterable[str]) -> frozenset[str]:
+    names = {phonetic.romanize(w) for w in lx.NAMES_LIKE_WORDS}
+    return frozenset(map(_form, table)) | {phonetic.romanize(w) for w in table} - names
+
+
+_ORDINARY, _TITLES = _forms(lx.ORDINARY_WORDS), _forms(lx.NOT_THIRD_NAMES)
+
+
 def _is_name(tok: str) -> bool:
     if len(tok) < 2 or tok in _NOT_NAMES or numbers.word_value(tok) is not None:
         return False
     return (tok.isascii() and tok.isalpha()) or is_devanagari(tok)
 
 
+def _is_ordinary(tok: str, by_sound: bool = False) -> bool:
+    """Whether a word is no part of a name. Only the third word of a name may go by sound in Roman
+    letters: Abhi and Kaul are names, but sound like अभी (now) and कॉल (call)."""
+    return (by_sound or is_devanagari(tok)) and _form(tok) in _ORDINARY
+
+
 def _is_full_name(first: Token, second: Token) -> bool:
-    """First name and surname: both with a capital letter, or in Devanagari, which has none."""
+    """Whether two words can belong to one name: both with a capital letter, or in Devanagari,
+    which has none. A word said twice is a greeting: "Ram Ram ji"."""
+    if not _is_name(first.text) or _is_ordinary(first.text) or first.text == second.text:
+        return False
     if is_devanagari(first.text) and is_devanagari(second.text):
-        return first.text not in lx.NOT_FIRST_NAMES
+        return True
     return first.surface[:1].isupper() and second.surface[:1].isupper()
 
 
+def _name_start(tokens: Sequence[Token], last: int) -> int:
+    """Where the name that ends with tokens[last] starts. It has up to three words."""
+    start = last
+    while start > 0 and last - start < 2 and _is_full_name(tokens[start - 1], tokens[start]):
+        word = tokens[start - 1].text
+        if start < last and (_is_ordinary(word, by_sound=True) or _form(word) in _TITLES):
+            break           # "Suno Anil Sharma ji", "डॉक्टर अनिल शर्मा जी"
+        start -= 1
+    return start
+
+
 def _name_ends(texts: Sequence[str], j: int) -> bool:
-    """Whether a name can end in front of texts[j]: at 'ji', 'hai', 'ke ghar', a comma or the end."""
+    """Whether a name can end in front of texts[j]: at 'ji', 'hai', 'ke ghar', 'se baat', a comma
+    or the end."""
+    after = texts[j + 1] if j + 1 < len(texts) else ""
     return (j == len(texts) or texts[j] in lx.HONORIFIC_WORDS or texts[j] in ("hai", ",")
-            or texts[j] in POSSESSIVES and j + 1 < len(texts)
-            and texts[j + 1] in lx.NAME_CONTEXT_SET and texts[j + 1] not in WEAK_CONTEXT)
+            or texts[j] == "se" and after == "baat"
+            or texts[j] in POSSESSIVES and after in lx.NAME_CONTEXT_SET and after not in WEAK_CONTEXT)
+
+
+def _is_bhai_name(tokens: Sequence[Token], texts: Sequence[str], i: int) -> bool:
+    """Whether "bhai" can be the middle of a name that starts at i, as in "Ramesh Bhai Patel"."""
+    return (i + 2 < len(texts) and texts[i + 1] == "bhai"
+            and _is_name(texts[i + 2]) and not _is_ordinary(texts[i + 2], by_sound=True)
+            and _is_full_name(tokens[i], tokens[i + 2]) and _name_ends(texts, i + 3))
+
+
+def _name_end(tokens: Sequence[Token], texts: Sequence[str], start: int) -> int:
+    """Where the name ends that starts at `start`, behind "client" or "naam"."""
+    if _is_bhai_name(tokens, texts, start):
+        return start + 3
+    end = start + 1
+    while (end < min(start + 3, len(texts)) and _is_name(texts[end])
+           and (tokens[end].surface[:1].isupper() or is_devanagari(texts[end]))
+           and not _is_ordinary(texts[end], by_sound=end == start + 2)):
+        end += 1
+    # Capital letters show how far a name goes. In Devanagari only the next word can.
+    if is_devanagari(texts[end - 1]) and not _name_ends(texts, end):
+        return start + 1
+    return end
 
 
 def _display(tok: Token) -> str:
@@ -154,12 +213,12 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
     n = len(texts)
     for i in range(n):
         if texts[i] in ("client", "naam") and i + 1 < n and _is_name(texts[i + 1]):
-            start, j = i + 1, i + 2
-            if j < n and _is_name(texts[j]) and (
-                    tokens[j].surface[:1].isupper()
-                    or is_devanagari(texts[j]) and _name_ends(texts, j + 1)):
-                j += 1
-            name_end = j
+            start = i + 1
+            # "client Dr Anil Sharma": a full name goes without its title.
+            if (_form(texts[start]) in _TITLES and start + 1 < n and _is_name(texts[start + 1])
+                    and _name_end(tokens, texts, start + 1) > start + 2):
+                start += 1
+            name_end = j = _name_end(tokens, texts, start)
             if j < n and texts[j] in lx.HONORIFIC_WORDS:
                 j += 1
             if texts[i] == "naam" and j < n and texts[j] == "hai":
@@ -167,14 +226,20 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
             return _client_record(tokens, start, name_end, j, texts[i], span_start=i)
         if not _is_name(texts[i]):
             continue
-        j = i + 1
+        start, name_end = _name_start(tokens, i), i + 1
+        at_clause_start = start == 0 or texts[start - 1] == ","
+        if _is_bhai_name(tokens, texts, i):
+            after = texts[i + 3] if i + 3 < n else ""
+            # "Ramesh bhai naraaz hai" is one name, "Are Suresh bhai, Ramesh ji ke ghar" are two.
+            if after != "hai" and (at_clause_start or after not in lx.HONORIFIC_WORDS):
+                start, name_end = i, i + 3
+        j = name_end
         if j < n and texts[j] in lx.HONORIFIC_WORDS:
             j += 1
         has_honorific = j > i + 1
         # Speech-to-text capitalises words at random ("Ghar Ki TV"), so capitals are not
         # evidence of a name; only an honorific or Devanagari script is.
         looks_like_name = has_honorific or is_devanagari(texts[i])
-        at_clause_start = i == 0 or texts[i - 1] == ","
         pattern = None
         if j + 1 < n and texts[j] in POSSESSIVES and texts[j + 1] in lx.NAME_CONTEXT_SET:
             # "chhat ka kaam" is roof work, not a client: weak nouns need a name-like word.
@@ -182,14 +247,13 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
                 pattern = f"{texts[j]} {texts[j + 1]}"
         elif j + 1 < n and texts[j] == "se" and texts[j + 1] == "baat":
             pattern = "se baat"
-        elif has_honorific and at_clause_start:
-            # "Ramesh Ji ghar ka kaam ..." (no "ke"): a name + honorific opening the clause.
-            return _client_record(tokens, i, i + 1, j, "honorific", span_start=i)
+        elif (has_honorific and at_clause_start and (start == i or texts[j - 1] in ("ji", "jee"))
+              and not any(_is_ordinary(word, by_sound=start < i) for word in texts[start:i + 1])):
+            # "Ramesh Ji ghar ka kaam ..." (no "ke"): a name + honorific opening the clause. Behind
+            # two words or more only "ji" shows a name: "maan jaiye sir" asks somebody to agree.
+            return _client_record(tokens, start, name_end, j, "honorific", span_start=start)
         if pattern:
-            start = i
-            if i > 0 and _is_name(texts[i - 1]) and _is_full_name(tokens[i - 1], tokens[i]):
-                start = i - 1
-            return _client_record(tokens, start, i + 1, j + 2, pattern, span_start=start)
+            return _client_record(tokens, start, name_end, j + 2, pattern, span_start=start)
     return None
 
 

@@ -231,11 +231,11 @@ Implement `indic_key(word) -> str` as an Indic-aware phonetic key, applied to Ro
 4. Drop `h` after a consonant, drop trailing `a` after 4 or more characters, and drop internal vowels except the first, so the key is consonant-skeleton + first vowel (like Soundex). Then map consonants to Soundex-style classes (`b,p,f,v→1`; `c,g,j,k,s,x→2`; `d,t→3`; `l→4`; `m,n→5`; `r→6`).
 5. Return up to 6 characters.
 
-Provide `damerau_levenshtein(a, b)` and `similarity(a, b) -> float` (0 to 1) combining 0.5 × exact-key match + 0.5 × (1 − normalised edit distance on the Roman strings after step 1 to 3). Expose `best_match(name, candidates, threshold=0.80)`.
+Provide `damerau_levenshtein(a, b)` and `similarity(a, b) -> float` (0 to 1) combining 0.5 × exact-key match + 0.5 × (1 − normalised edit distance on the Roman strings after step 1 to 3). Expose `best_match(name, candidates, threshold=0.80)`. Two names score the average of their two least similar words, so two shared words can't hide a different first name.
 
-Must-match pairs (in `test_phonetic.py`): `Ramesh / Rameshh / Ramesh jee`, `Sharma / Sarma / Sharmaa`, `Suresh / Sureshh`, `Mohd / Mohammad / Muhammad / Mohammed`, `Kumar / Kumaar`, `Singh / Sing`, `Venkat / Wenkat`, `Khan / Kaan`, `रमेश / Ramesh`, `राजकुमार / Rajkumar`. Must **not** match: `Ramesh / Rakesh`, `Suresh / Mahesh`, `Sharma / Verma`, `रमेश / सुरेश`.
+Must-match pairs (in `test_phonetic.py`): `Ramesh / Rameshh / Ramesh jee`, `Sharma / Sarma / Sharmaa`, `Suresh / Sureshh`, `Mohd / Mohammad / Muhammad / Mohammed`, `Kumar / Kumaar`, `Singh / Sing`, `Venkat / Wenkat`, `Khan / Kaan`, `रमेश / Ramesh`, `राजकुमार / Rajkumar`, `अनिल कुमार शर्मा / Anil Kumar Sharma`. Must **not** match: `Ramesh / Rakesh`, `Suresh / Mahesh`, `Sharma / Verma`, `रमेश / सुरेश`, `Narendra Kumar Sharma / Harendra Kumar Sharma`.
 
-The same function matches work items (`balcony wiring` ≈ `balkani wiring`) via per-token similarity averaged over the longer item's tokens.
+Work items (`balcony wiring` ≈ `balkani wiring`) use the same per-token similarity, averaged over all of the longer item's tokens.
 
 ### 5.5 `lexicon.py`
 
@@ -249,7 +249,7 @@ Keyword tables, all lists of Roman + Devanagari-normalised forms:
 - `REVISION_KW`: `par ab`, `lekin ab`, `ab`, `ab total`, `badal ke`, `change karke`, `ab se`.
 - `UNDO_KW`: undo, `wapas`, `pichla`, `last change`, `pehle jaisa`, `cancel last`. `REDO_KW`: redo, `phir se lagao`.
 - `DISCOUNT_KW` (minus): kam, ghata, discount, off, chhoot, `kam kar do`. `EXTRA_KW` (plus): badha, extra, upar se, `aur de dunga`.
-- Name prefixes/suffixes: `ji, jee, bhai, bhaiya, sahab, saab, sir, madam, mam`. Name context patterns: `<Name> (ji)? (ke|ki|ka) (ghar|dukaan|shop|office|kaam|event|shaadi)`, `client <Name>`, `<Name> (ji)? se baat`, `naam <Name> hai`.
+- Name prefixes/suffixes: `ji, jee, bhai, bhaiya, sahab, saab, sir, madam, mam`. Name context patterns: `<Name> (ji)? (ke|ki|ka) (ghar|dukaan|shop|office|kaam|event|shaadi)`, `client <Name>`, `<Name> (ji)? se baat`, `naam <Name> hai`. `<Name>` has up to three words, each with a capital letter or in Devanagari, and `bhai` can stand inside it (`Ramesh Bhai Patel`). Words from `NAME_BLOCKLIST` and `ORDINARY_WORDS` are no part of a name.
 - `ITEM_GLOSS`: at least 30 entries mapping Hinglish item words to `{en, hi}` for bilingual receipts, for example `wiring → {Wiring, वायरिंग}`, `fan → {Fan, पंखा}`, `tile → {Tile work, टाइल का काम}`, `plumbing → {Plumbing, प्लंबिंग}`, `paint → {Painting, पेंटिंग}`, `silai → {Stitching, सिलाई}`, `catering → {Catering, खानपान}`, `decoration → {Decoration, सजावट}`, `balcony → {Balcony, बालकनी}`, `logo → {Logo design, लोगो डिज़ाइन}`, `website → {Website, वेबसाइट}`. Unknown items are printed as spoken.
 - `TRADE_NOUNS`: the item-head words used by item extraction (wiring, fitting, installation, repair, painting, polish, silai, stitching, catering, decoration, design, shoot, editing, fan, light, switch, tile, plumbing, pipe, cement, plaster, ...).
 

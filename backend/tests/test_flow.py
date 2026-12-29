@@ -254,6 +254,19 @@ def test_clients_in_hindi_letters_are_told_apart(client, surname):
     assert totals(client) == {f"रमेश{surname} जी": 16000, f"सुरेश{surname} जी": 9000}
 
 
+@pytest.mark.parametrize("one,other", [
+    ("Anil Kumar Sharma", "Sunil Kumar Sharma"), ("अनिल कुमार शर्मा", "सुनील कुमार शर्मा"),
+    ("Narendra Kumar Sharma", "Harendra Kumar Sharma"), ("Ramesh Bhai Patel", "Ramesh Bhai Shah"),
+])
+def test_clients_that_share_two_of_three_names_are_told_apart(client, one, other):
+    first = post(client, f"{one} ke ghar wiring, total 15000")["deal_id"]
+    second = post(client, f"{other} ke ghar painting, total 9000", first)
+    assert second["intent"] == "new_deal"
+    r = post(client, f"{one} ke ghar ka kaam, total 16000 kar do", second["deal_id"])
+    assert r["deal_id"] == first
+    assert totals(client) == {one: 16000, other: 9000}
+
+
 @pytest.mark.parametrize("name", ["Suresh ji ke ghar", "सुरेश जी के घर"])
 def test_new_client_with_the_same_work_as_the_open_deal(client, name):
     ramesh = post(client, "Ramesh ji ke ghar wiring 5000, tile 3000")["deal_id"]
