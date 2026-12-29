@@ -197,6 +197,8 @@ The spec left these open, or this build interprets it as follows:
   and "denge" also set the total.
 - **A corrected price doesn't have to name its item again.** "wiring 5000, sorry 6000" makes the wiring
   ₹6,000. Discounts and extras work the same way.
+- **The largest amount is ₹99,99,99,999.** Anything above is a phone number or a mishearing. It is left
+  out, and the card says so.
 - **Dates are found before amounts,** so "5 december" never turns into ₹5. Trace lines still follow
   the spec's step order.
 - **Some date phrases need extra context.** A bare "3 din" is a duration. "3 din mein" or "3 din baad"

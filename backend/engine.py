@@ -12,6 +12,7 @@ from . import llm, render, transitions
 from .security import env_int, valid_deal_id
 from .parser import MAX_ITEMS, ParseResult, TooManyItems, parse_utterance
 from .parser.dates import parse_today
+from .parser.numbers import MAX_AMOUNT
 from .store import Event, Store, ref_for
 
 WARNING_TEXT: dict[str, tuple[str, str]] = {
@@ -25,6 +26,8 @@ WARNING_TEXT: dict[str, tuple[str, str]] = {
                            "The total changed but it is unclear which item it belongs to."),
     "ADVANCE_EXCEEDS_TOTAL": ("एडवांस कुल रकम से ज़्यादा है।",
                               "The advance is larger than the total."),
+    "AMOUNT_TOO_LARGE": (f"{render.format_inr(MAX_AMOUNT)} से बड़ी संख्या छोड़ दी गई।",
+                         f"A number above {render.format_inr(MAX_AMOUNT)} was left out."),
     "ITEM_NOT_FOUND": ("यह काम सूची में नहीं मिला।", "That item was not found in the list."),
     "NOTHING_TO_UNDO": ("वापस करने को कुछ नहीं है।", "Nothing to undo."),
     "NOTHING_TO_REDO": ("दोबारा लगाने को कुछ नहीं है।", "Nothing to redo."),

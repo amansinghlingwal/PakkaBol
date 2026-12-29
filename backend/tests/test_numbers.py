@@ -3,7 +3,7 @@
 import pytest
 
 from backend.parser.numbers import (
-    NUM_WORDS, find_amounts, is_money, parse_amount, tokenize, word_value,
+    MAX_AMOUNT, NUM_WORDS, find_amounts, is_money, parse_amount, tokenize, word_value,
 )
 
 SPEC_TABLE = [
@@ -114,6 +114,12 @@ def test_comma_grouping_and_rounding():
     assert parse_amount("3,4") == 3          # not a valid grouping
     assert parse_amount("1.25 hazar") == 1250
     assert parse_amount("0.5") == 1          # half rounds up
+
+
+def test_numbers_over_the_largest_amount():
+    assert parse_amount("99,99,99,999") == MAX_AMOUNT
+    for text in ("100 crore", "9876543210", "9" * 29, "9" * 400):
+        assert [s.value > MAX_AMOUNT for s in find_amounts(tokenize(text))] == [True], text
 
 
 def test_nothing_numeric():

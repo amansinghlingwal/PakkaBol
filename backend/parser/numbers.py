@@ -13,6 +13,9 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable, Optional, Sequence
 
+# The largest amount one text can name. Anything above is a phone number or a mishearing.
+MAX_AMOUNT = 99_99_99_999
+
 # ---------------------------------------------------------------------------
 # Word tables
 # ---------------------------------------------------------------------------
@@ -256,7 +259,10 @@ def round_half_up(value: float) -> int:
 
 @dataclass
 class AmountSpan:
-    """A number found in a token list. `end` is exclusive."""
+    """A number found in a token list. `end` is exclusive.
+
+    `value` stops at MAX_AMOUNT + 1, however long the number is.
+    """
 
     start: int
     end: int
@@ -365,7 +371,8 @@ def parse_span(tokens: Sequence[str], start: int) -> Optional[AmountSpan]:
     while end < n and is_currency(tokens[end]):
         has_currency = True
         end += 1
-    return AmountSpan(start=start, end=end, value=round_half_up(total + current),
+    value = round_half_up(min(total + current, MAX_AMOUNT + 1))
+    return AmountSpan(start=start, end=end, value=value,
                       has_currency=has_currency, has_scale=has_scale,
                       has_grouping=has_grouping, max_digits=max_digits)
 

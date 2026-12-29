@@ -320,10 +320,36 @@ def test_store_falls_back_when_path_unwritable(tmp_path, monkeypatch):
     (118500, "एक लाख अठारह हज़ार पाँच सौ", "ek lakh atharah hazaar paanch sau"),
     (999999999, "निन्यानवे करोड़ निन्यानवे लाख निन्यानवे हज़ार नौ सौ निन्यानवे",
      "ninyanve crore ninyanve lakh ninyanve hazaar nau sau ninyanve"),
+    (1_200_000_000, "एक सौ बीस करोड़", "ek sau bees crore"),
 ])
 def test_hindi_number_words(n, hi, ro):
     assert to_hindi_words(n) == hi
     assert to_roman_words(n) == ro
+
+
+@pytest.mark.parametrize("number", ["100 crore", "9876543210", "9" * 29, "9" * 1900])
+def test_number_too_large_for_an_amount_is_left_out(client, number):
+    r = post(client, f"wiring, total {number}")
+    assert r["state"]["current_total"] is None
+    assert [w["code"] for w in r["warnings"]] == ["AMOUNT_TOO_LARGE"]
+    assert all("₹99,99,99,999" in r["warnings"][0][key] for key in ("message_hi", "message_en"))
+    assert client.get(f"/api/deals/{r['deal_id']}").json()["state"] == r["state"]
+    assert totals(client) == {"": None}
+
+
+def test_phone_number_does_not_change_a_deal(client):
+    r = post(client, "Ramesh ji ke ghar wiring 5000, number 9876543210")
+    assert r["state"]["work_items"] == [{"item": "Wiring", "status": "added", "delta_amount": 5000}]
+    assert r["state"]["current_total"] == 5000
+    again = post(client, "9876543210", r["deal_id"])
+    assert again["intent"] == "no_change" and again["state"] == r["state"]
+
+
+def test_total_that_adds_up_to_more_than_the_largest_amount(client):
+    r = post(client, "wiring 60 crore aur painting 60 crore")
+    assert r["state"]["current_total"] == 1_200_000_000 and r["warnings"] == []
+    assert "कुल एक सौ बीस करोड़ रुपये" in r["readback"]["tts_text"]
+    assert client.get(f"/api/deals/{r['deal_id']}").status_code == 200
 
 
 def test_readback_word_budget():

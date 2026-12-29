@@ -245,13 +245,17 @@ def _find_dates(w: _Work, today: datetime, trace: list[str]) -> list[dates.DateM
     return found
 
 
-def _find_money(w: _Work, trace: list[str]) -> list[_Money]:
+def _find_money(w: _Work, warnings: list[str], trace: list[str]) -> list[_Money]:
     masked = [DATE_PH if lab == "date" else t for t, lab in zip(w.toks, w.labels)]
     money: list[_Money] = []
     for span in numbers.find_amounts(masked):
         if numbers.is_money(span, masked, MONEY_CONTEXT):
             label = "amount"
-            money.append(_Money(span.start, span.end, span.value))
+            if span.value <= numbers.MAX_AMOUNT:
+                money.append(_Money(span.start, span.end, span.value))
+            else:
+                warnings.append("AMOUNT_TOO_LARGE")
+                trace.append(f"number above {numbers.MAX_AMOUNT} -> left out")
         else:
             label = "qty"
             trace.append(f"number {span.value} -> quantity")
@@ -574,7 +578,7 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
 
     # Steps 3-5: dates first (so their numbers are not read as money), then amounts.
     found_dates = _find_dates(w, today, trace)
-    money = _find_money(w, trace)
+    money = _find_money(w, res.warnings, trace)
     chunks = _split_chunks(w)
     for m in money:
         m.chunk = w.chunk_of[m.start]

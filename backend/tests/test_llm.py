@@ -102,6 +102,7 @@ def test_sum_or_difference_is_traceable():
     allowed = llm.traceable_numbers("pehle 15,000 tha ab 18,500")
     assert {15000, 18500, 3500, 33500, 0} <= allowed
     assert 3000 not in allowed
+    assert llm.traceable_numbers("phone 9876543210") == {0}         # too large for an amount
 
 
 def test_rejects_contradiction_with_keyword_amount(keyed):

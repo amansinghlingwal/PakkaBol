@@ -207,6 +207,8 @@ Algorithm: left-to-right accumulator over tokens. Maintain `total` and `current`
 
 **Money vs quantity:** a bare integer below 100 with no currency marker, no scale word and no slot keyword within 3 tokens is a **quantity** (`3 fan`), not money. A number is money if it has `₹/rs/rupaye`, a scale word, a comma-grouped value, 3 or more digits, or a slot keyword within ±3 tokens.
 
+**Largest amount:** 99,99,99,999. A larger number is left out with the warning `AMOUNT_TOO_LARGE`.
+
 ### 5.3 `dates.py` — relative Indian dates
 
 `today` is a timezone-aware `datetime` in a **fixed `+05:30` offset** (`timezone(timedelta(hours=5, minutes=30))`). Do not depend on `zoneinfo`/tzdata. The API accepts an optional `today` ISO string from the client or tests, and otherwise uses the current IST time.
@@ -361,7 +363,7 @@ Errors: `422` with `{ "error": { "code": "EMPTY_TRANSCRIPT", "message_hi": "..."
 - `GET /api/deals/{deal_id}/readback` returns `{lang, tts_text, display_text}`.
 
 ### Rendering rules (`render.py`)
-- **Hindi number words:** implement `to_hindi_words(n)` for 0 to 99,99,99,999 (hazaar, lakh, crore) in **Devanagari** with a full 0 to 99 Devanagari table. `18500 → "अठारह हज़ार पाँच सौ"`. Provide the Roman equivalent for `display_text`.
+- **Hindi number words:** implement `to_hindi_words(n)` for 0 and up (hazaar, lakh, crore; 100 crore is "एक सौ करोड़") in **Devanagari** with a full 0 to 99 Devanagari table. `18500 → "अठारह हज़ार पाँच सौ"`. Provide the Roman equivalent for `display_text`.
 - **Readback** (about 10 seconds, at most ~35 Hindi words): `"<client>, kaam: <items joined with 'aur'>. Kul <total words> rupaye. Advance <advance words> rupaye, <advance date phrase>. Deadline <date or 'abhi tay nahi hai'>. Kya yeh sahi hai?"`. Drop removed items from the spoken list (mention them as "<item> hata diya gaya"). `tts_text` is Devanagari for `hi-IN` voices. `display_text` is Roman.
 - **WhatsApp receipt** (`receipt_text`), bilingual, using WhatsApp markup (`*bold*`, `~strike~`):
 ```
