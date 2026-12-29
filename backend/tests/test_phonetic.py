@@ -1,5 +1,7 @@
 """Tests for parser.phonetic (SPEC 5.4)."""
 
+import random
+
 import pytest
 
 from backend.parser.phonetic import (
@@ -54,6 +56,24 @@ def test_damerau_levenshtein():
     assert damerau_levenshtein("abc", "abc") == 0
     assert damerau_levenshtein("ca", "ac") == 1        # transposition
     assert damerau_levenshtein("kitten", "sitting") == 3
+
+
+def distance_table(a, b):
+    """The textbook way: slow but easy to check by eye."""
+    d = [[i + j if i * j == 0 else 0 for j in range(len(b) + 1)] for i in range(len(a) + 1)]
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[-1][-1]
+
+
+def test_damerau_levenshtein_agrees_with_the_textbook_table():
+    rnd = random.Random(1)
+    for longest in [8] * 3000 + [90] * 30:
+        a, b = ("".join(rnd.choice("abc") for _ in range(rnd.randint(0, longest))) for _ in "ab")
+        assert damerau_levenshtein(a, b) == distance_table(a, b), (a, b)
 
 
 def test_similarity_bounds():

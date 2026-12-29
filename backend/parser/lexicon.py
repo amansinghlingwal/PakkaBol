@@ -8,6 +8,7 @@ against a token list.
 
 from __future__ import annotations
 
+from functools import cache
 from typing import Iterable, Optional, Sequence
 
 TOTAL_KW = [
@@ -174,9 +175,20 @@ def phrases(table: Iterable[str]) -> list[tuple[str, ...]]:
     return sorted((tuple(w.split()) for w in table), key=len, reverse=True)
 
 
+@cache
+def _by_first_word(table: tuple[str, ...]) -> dict[str, list[tuple[str, ...]]]:
+    """A table's phrases under their first word, longest first. Built once per table."""
+    index: dict[str, list[tuple[str, ...]]] = {}
+    for ph in phrases(table):
+        index.setdefault(ph[0], []).append(ph)
+    return index
+
+
 def phrase_at(tokens: Sequence[str], i: int, table: Iterable[str]) -> Optional[tuple[str, ...]]:
     """Return the longest phrase of `table` that starts at tokens[i], else None."""
-    for ph in phrases(table):
+    if i >= len(tokens):
+        return None
+    for ph in _by_first_word(tuple(table)).get(tokens[i], ()):
         if tuple(tokens[i:i + len(ph)]) == ph:
             return ph
     return None
@@ -184,8 +196,9 @@ def phrase_at(tokens: Sequence[str], i: int, table: Iterable[str]) -> Optional[t
 
 def contains_phrase(tokens: Sequence[str], table: Iterable[str]) -> Optional[str]:
     """Return the first phrase of `table` found anywhere in `tokens`, else None."""
-    for i in range(len(tokens)):
-        ph = phrase_at(tokens, i, table)
+    first_words = _by_first_word(tuple(table))
+    for i, tok in enumerate(tokens):
+        ph = phrase_at(tokens, i, table) if tok in first_words else None
         if ph:
             return " ".join(ph)
     return None
