@@ -230,17 +230,33 @@ def strip_honorifics(name: str) -> str:
     return " ".join(w for w in _words(name) if devanagari_to_roman(w) not in HONORIFICS)
 
 
+def _token_scores(a_tokens: Sequence[str], b_tokens: Sequence[str]) -> list[float]:
+    """For each token of the longer list, its best similarity in the other list."""
+    if not a_tokens or not b_tokens:
+        return [0.0]
+    longer, shorter = (a_tokens, b_tokens) if len(a_tokens) >= len(b_tokens) else (b_tokens, a_tokens)
+    return [max(similarity(t, s) for s in shorter) for t in longer]
+
+
 def token_set_similarity(a_tokens: Sequence[str], b_tokens: Sequence[str]) -> float:
     """Average, over the longer list's tokens, of each token's best similarity in the other list."""
-    if not a_tokens or not b_tokens:
-        return 0.0
-    longer, shorter = (a_tokens, b_tokens) if len(a_tokens) >= len(b_tokens) else (b_tokens, a_tokens)
-    return sum(max(similarity(t, s) for s in shorter) for t in longer) / len(longer)
+    scores = _token_scores(a_tokens, b_tokens)
+    return sum(scores) / len(scores)
 
 
 def name_similarity(a: str, b: str) -> float:
-    """Similarity of two person names, ignoring honorifics."""
-    return token_set_similarity(_words(strip_honorifics(a)), _words(strip_honorifics(b)))
+    """Similarity of two person names, ignoring honorifics: the average of the two worst words.
+
+    With all three words of "Narendra Kumar Sharma" and "Harendra Kumar Sharma" in the average,
+    the two that are the same would hide the one that is not.
+    """
+    return _name_similarity(strip_honorifics(a), strip_honorifics(b))
+
+
+@lru_cache(CACHE_SIZE)                          # a text can be read twice, for two deals
+def _name_similarity(a: str, b: str) -> float:
+    worst = sorted(_token_scores(a.split(), b.split()))[:2]
+    return sum(worst) / len(worst)
 
 
 def _item_tokens(item: str) -> list[str]:

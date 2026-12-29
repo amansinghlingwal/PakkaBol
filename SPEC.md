@@ -231,11 +231,11 @@ Implement `indic_key(word) -> str` as an Indic-aware phonetic key, applied to Ro
 4. Drop `h` after a consonant, drop trailing `a` after 4 or more characters, and drop internal vowels except the first, so the key is consonant-skeleton + first vowel (like Soundex). Then map consonants to Soundex-style classes (`b,p,f,v→1`; `c,g,j,k,s,x→2`; `d,t→3`; `l→4`; `m,n→5`; `r→6`).
 5. Return up to 6 characters.
 
-Provide `damerau_levenshtein(a, b)` and `similarity(a, b) -> float` (0 to 1) combining 0.5 × exact-key match + 0.5 × (1 − normalised edit distance on the Roman strings after step 1 to 3). Expose `best_match(name, candidates, threshold=0.80)`.
+Provide `damerau_levenshtein(a, b)` and `similarity(a, b) -> float` (0 to 1) combining 0.5 × exact-key match + 0.5 × (1 − normalised edit distance on the Roman strings after step 1 to 3). Expose `best_match(name, candidates, threshold=0.80)`. Two names score the average of their two least similar words, so two shared words can't hide a different first name.
 
-Must-match pairs (in `test_phonetic.py`): `Ramesh / Rameshh / Ramesh jee`, `Sharma / Sarma / Sharmaa`, `Suresh / Sureshh`, `Mohd / Mohammad / Muhammad / Mohammed`, `Kumar / Kumaar`, `Singh / Sing`, `Venkat / Wenkat`, `Khan / Kaan`, `रमेश / Ramesh`, `राजकुमार / Rajkumar`. Must **not** match: `Ramesh / Rakesh`, `Suresh / Mahesh`, `Sharma / Verma`, `रमेश / सुरेश`.
+Must-match pairs (in `test_phonetic.py`): `Ramesh / Rameshh / Ramesh jee`, `Sharma / Sarma / Sharmaa`, `Suresh / Sureshh`, `Mohd / Mohammad / Muhammad / Mohammed`, `Kumar / Kumaar`, `Singh / Sing`, `Venkat / Wenkat`, `Khan / Kaan`, `रमेश / Ramesh`, `राजकुमार / Rajkumar`, `अनिल कुमार शर्मा / Anil Kumar Sharma`. Must **not** match: `Ramesh / Rakesh`, `Suresh / Mahesh`, `Sharma / Verma`, `रमेश / सुरेश`, `Narendra Kumar Sharma / Harendra Kumar Sharma`.
 
-The same function matches work items (`balcony wiring` ≈ `balkani wiring`) via per-token similarity averaged over the longer item's tokens.
+Work items (`balcony wiring` ≈ `balkani wiring`) use the same per-token similarity, averaged over all of the longer item's tokens.
 
 ### 5.5 `lexicon.py`
 

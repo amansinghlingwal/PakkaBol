@@ -21,11 +21,17 @@ MUST_MATCH = [
     ("राजकुमार", "Rajkumar"), ("सलमान", "Salman"), ("मोहम्मद", "Mohd"), ("सिंह", "Singh"),
     ("लक्ष्मी", "Laxmi"), ("ज्ञानेश", "Gyanesh"), ("अरोड़ा", "Arora"), ("कृष्णा", "Krishna"),
     ("दीपक", "Deepak"), ("कैलाश", "Kailash"), ("फ़ातिमा", "Fatima"), ("संजय", "Sanjay"),
+    ("Jai Sharma", "जय शर्मा"),
+    ("Anil Kumar Sharma", "Aneel Kumaar Sarma"), ("अनिल कुमार शर्मा जी", "Anil Kumar Sharma"),
+    ("मोहम्मद इमरान खान", "Mohd Imran Khan"), ("Ramesh Bhai Patel", "रमेश पटेल जी"),
 ]
 
 MUST_NOT_MATCH = [
     ("Ramesh", "Rakesh"), ("Suresh", "Mahesh"), ("Sharma", "Verma"),
     ("रमेश", "सुरेश"), ("रमेश", "राकेश"), ("सुरेश", "महेश"), ("शर्मा", "वर्मा"), ("रमेश", "Suresh"),
+    # Two words in common don't make up for a different first name.
+    ("Narendra Kumar Sharma", "Harendra Kumar Sharma"), ("नरेंद्र कुमार शर्मा", "हरेंद्र कुमार शर्मा"),
+    ("Anil Kumar Sharma", "Kumar Sharma"),
 ]
 
 

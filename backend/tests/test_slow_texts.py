@@ -67,7 +67,7 @@ def test_very_long_client_names(client):
 @pytest.mark.parametrize("letters", [40, 950])
 def test_one_name_against_many_known_ones(letters):
     rnd = random.Random(1)
-    spoken, *known = [f"{made_up_word(rnd, letters)} {made_up_word(rnd, letters)}" for _ in range(501)]
+    spoken, *known = [" ".join(made_up_word(rnd, letters) for _ in range(3)) for _ in range(501)]
     assert within_a_second(lambda: phonetic.best_match(spoken, known, threshold=0.0))
 
 
