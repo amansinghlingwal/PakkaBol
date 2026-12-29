@@ -125,6 +125,15 @@ def test_rejects_schema_violations(keyed, bad):
     assert "llm: candidate rejected (schema)" in out.trace
 
 
+def test_rejects_too_many_items(keyed):
+    text = "chhat ka kaam, total 9000"
+    keyed(candidate(work_items=[{"item": f"kaam {n}", "status": "added", "delta_amount": 0}
+                                for n in range(51)]))
+    out = llm.enhance(text, parse(text))
+    assert "llm: candidate rejected (too many items)" in out.trace
+    assert not out.item_ops
+
+
 @pytest.mark.parametrize("exc", [
     urllib.error.URLError("down"), TimeoutError(), socket.timeout(), KeyError("candidates"),
     ValueError("bad json"),

@@ -26,7 +26,7 @@ from pydantic import ValidationError
 
 from .models import CommitmentState
 from .security import RateLimiter, env_int
-from .parser import ParseResult
+from .parser import MAX_ITEMS, ParseResult
 from .parser.normalize import tokenize
 from .parser.numbers import find_amounts
 
@@ -169,6 +169,8 @@ def guard(candidate: Any, result: ParseResult, transcript: str,
         state = CommitmentState.model_validate(candidate).model_dump()
     except (ValidationError, TypeError, ValueError):
         return None, "schema"
+    if len(state["work_items"]) > MAX_ITEMS:
+        return None, "too many items"
     allowed = traceable_numbers(transcript, active_state)
     untraced = [v for v in _rupee_values(state) if v not in allowed]
     if untraced:

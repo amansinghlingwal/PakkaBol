@@ -351,7 +351,7 @@ Response (200):
 ```
 `changes` lists scalar fields that differ from the baseline (`current_total`, `advance_due`, `advance_due_by`, `deadline`, `client_name`). Item-level changes live in `state.work_items[].status`.
 
-Errors: `422` with `{ "error": { "code": "EMPTY_TRANSCRIPT", "message_hi": "...", "message_en": "..." } }`. Unknown `deal_id` returns 404 with the same shape. Language-level failures never raise; see T5.
+Errors: `422` with `{ "error": { "code": "EMPTY_TRANSCRIPT", "message_hi": "...", "message_en": "..." } }`. `TOO_MANY_ITEMS` means that the text names more than 50 items, that the deal would get more than 50, or that items in the text × items in the deal is over 1,000. Unknown `deal_id` returns 404 with the same shape. Language-level failures never raise; see T5.
 
 ### Other routes
 - `GET /api/deals` returns `[{deal_id, client_name, version, updated_at, current_total}]`, newest first.

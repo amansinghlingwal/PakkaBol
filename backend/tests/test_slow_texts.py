@@ -11,6 +11,7 @@ from backend.parser import parse_utterance, phonetic
 
 TODAY = "2026-11-27T10:00:00+05:30"
 DEVICE = {"X-Device-Id": "s" * 32}
+MAX_ITEMS = 50
 
 
 @pytest.fixture()
@@ -38,6 +39,11 @@ def made_up_word(rnd, letters):
     """Different words that sound alike, so each pair has to be compared letter by letter."""
     rest = "".join(rnd.choice("aeiou") + rnd.choice("bpfv") for _ in range(letters // 2))
     return ("t" + rest)[:letters]
+
+
+def made_up_items(count):
+    rnd = random.Random(1)
+    return ", ".join(" ".join(made_up_word(rnd, 6) for _ in range(4)) + " tv" for _ in range(count))
 
 
 @pytest.mark.parametrize("text", [
@@ -70,3 +76,37 @@ def test_deal_full_of_endless_items():
     deal = {"work_items": [{"item": endless, "status": "added"}] * 50}
     result = within_a_second(lambda: parse_utterance(endless, active_state=deal))
     assert result.item_ops == []                # nothing to add, the deal has it
+
+
+def test_twenty_items_at_a_time_for_a_full_deal(client):
+    full = within_a_second(lambda: send(client, made_up_items(MAX_ITEMS))).json()
+    assert len(full["state"]["work_items"]) == MAX_ITEMS
+    r = within_a_second(lambda: send(client, made_up_items(20) + ", total 5000", full["deal_id"]))
+    assert r.status_code == 200
+    assert r.json()["state"]["work_items"] == full["state"]["work_items"]     # the same twenty
+    r = within_a_second(lambda: send(client, made_up_items(21) + ", total 5000", full["deal_id"]))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "TOO_MANY_ITEMS"
+
+
+@pytest.mark.parametrize("text", ["tv, " * (MAX_ITEMS + 1), "tv a " * 400])
+def test_too_many_items_in_one_text(client, text):
+    r = within_a_second(lambda: send(client, text))
+    assert r.status_code == 422
+    error = r.json()["error"]
+    assert error["code"] == "TOO_MANY_ITEMS"
+    assert str(MAX_ITEMS) in error["message_en"] and str(MAX_ITEMS) in error["message_hi"]
+    assert client.get("/api/deals", headers=DEVICE).json() == []
+
+
+def test_full_deal_takes_no_more_items_until_one_is_removed(client):
+    full = send(client, made_up_items(MAX_ITEMS - 1) + ", laptop repair, total 5000").json()
+    deal_id = full["deal_id"]
+    r = send(client, "balcony ki wiring bhi add karo", deal_id)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "TOO_MANY_ITEMS"
+    now = client.get(f"/api/deals/{deal_id}", headers=DEVICE).json()
+    assert now["state"] == full["state"] and len(now["history"]) == 1
+
+    assert send(client, "laptop hata do", deal_id).status_code == 200
+    added = send(client, "balcony ki wiring bhi add karo", deal_id)
+    assert added.status_code == 200
+    assert added.json()["state"]["work_items"][-1]["item"] == "Balcony ki wiring"

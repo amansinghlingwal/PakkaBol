@@ -23,6 +23,13 @@ POSSESSIVES = frozenset(lx.NAME_POSSESSIVES)
 WEAK_CONTEXT = frozenset({"kaam", "order", "function", "party"})
 SLOT_WINDOW = 3
 DATE_WINDOW = 4
+MAX_ITEMS = 50                 # in one deal, more than a real one has
+# Every item of a text is compared with every item of the deal: 20 at a time for a full deal.
+MAX_COMPARISONS = 20 * MAX_ITEMS
+
+
+class TooManyItems(ValueError):
+    """The text names more items than one deal, or one request, can take."""
 
 
 @dataclass
@@ -373,6 +380,8 @@ def _find_items(w: _Work, chunks: list[_Chunk], active_state: Optional[dict],
                           if lab is None and t not in lx.ITEM_STOP]
                 if target:
                     items.append(_Item(c.start, c.end, ci, " ".join(target), "remove", trig[1]))
+    if len(items) > MAX_ITEMS or len(items) * len(existing) > MAX_COMPARISONS:
+        raise TooManyItems
     for item in items:
         if not existing:
             continue

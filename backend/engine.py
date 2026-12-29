@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 from . import llm, render, transitions
 from .security import env_int, valid_deal_id
-from .parser import ParseResult, parse_utterance
+from .parser import MAX_ITEMS, ParseResult, TooManyItems, parse_utterance
 from .parser.dates import parse_today
 from .store import Event, Store, ref_for
 
@@ -34,6 +34,8 @@ ERROR_TEXT: dict[str, tuple[str, str]] = {
     "EMPTY_TRANSCRIPT": ("कुछ बोलिए या लिखिए।", "Please say or type something."),
     "TRANSCRIPT_TOO_LONG": ("बात बहुत लंबी है (2000 अक्षर तक)।",
                             "Transcript is too long (max 2000 characters)."),
+    "TOO_MANY_ITEMS": (f"एक साथ बहुत सारे काम हैं, थोड़े-थोड़े बोलिए (एक डील में {MAX_ITEMS} तक)।",
+                       f"Too many items at once. Please say fewer at a time (max {MAX_ITEMS} per deal)."),
     "INVALID_REQUEST": ("अनुरोध सही नहीं है।", "The request is not valid."),
     "DEAL_NOT_FOUND": ("यह डील नहीं मिली।", "Deal not found."),
     "STORAGE_FULL": ("सर्वर भर गया है, बाद में कोशिश करें।",
@@ -64,6 +66,11 @@ class ApiError(Exception):
         """JSON body for the error response."""
         hi, en = ERROR_TEXT.get(self.code, ERROR_TEXT["INVALID_REQUEST"])
         return {"error": {"code": self.code, "message_hi": hi, "message_en": en}}
+
+
+def item_count(state: dict) -> int:
+    """Items that still belong to the deal (removed ones stay listed for one version)."""
+    return sum(it["status"] != "removed" for it in state["work_items"])
 
 
 def warning_items(codes: list[str]) -> list[dict[str, str]]:
@@ -99,7 +106,10 @@ class Engine:
 
     def _parse(self, transcript: str, today, active: Optional[dict], clients: list[str],
                caller: str = "") -> ParseResult:
-        result = parse_utterance(transcript, today, active, clients)
+        try:
+            result = parse_utterance(transcript, today, active, clients)
+        except TooManyItems:
+            raise ApiError(422, "TOO_MANY_ITEMS") from None
         if not llm.is_enabled():
             return result
         try:
@@ -173,6 +183,8 @@ class Engine:
         assert current is not None and deal_id is not None
         if p.intent == "scope_change":
             state, aux = transitions.scope_change(current.state, current.aux, p, warnings, trace)
+            if item_count(state) > max(MAX_ITEMS, item_count(current.state)):
+                raise ApiError(422, "TOO_MANY_ITEMS")
             version, revision = current.version + 1, 0
         else:
             state, aux = transitions.patch(current.state, current.aux, p, warnings, trace)

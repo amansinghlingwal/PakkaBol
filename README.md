@@ -114,6 +114,7 @@ only. A public copy is protected against abuse that could cost money or leak dat
 | Spamming requests to run up a Gemini bill (when a key is set) | At most 20 LLM calls per client IP per hour and 300 per server per day (`LLM_CALLS_PER_IP_PER_HOUR`, `LLM_CALLS_PER_DAY`); past that the app quietly stays deterministic. The LLM runs only for incomplete new deals, never on every request. |
 | Flooding the server | Per-IP rate limits: 30 writes a minute and 1,000 a day, 120 reads a minute (429 with `Retry-After`). |
 | Huge requests | Request bodies over 16 KB are refused with 413, including chunked uploads; transcripts are capped at 2,000 characters. |
+| Texts written to keep the parser busy | A deal has at most 50 items. One text can name up to 20 for a full deal, more for a smaller one; past that the server answers 422. Only the first 100 characters of a name or an item are compared. The slowest text tried takes 0.4 seconds, or 0.9 on a device with 2,000 saved clients. |
 | Filling the disk | A cap on stored events (`MAX_EVENTS`, 200,000) and on deals per device (`MAX_DEALS_PER_DEVICE`, 2,000), returning 507. |
 | Reading other people's deals | Each browser gets a random 128-bit device id (`X-Device-Id`). Every deal route checks ownership and answers 404 for any other device's deal; deal ids are format-checked. |
 | Phone numbers in server logs | A client's number reaches the server only in a request body. Servers write every URL to their logs, so no route takes it from the URL. |
