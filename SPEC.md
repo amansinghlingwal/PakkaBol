@@ -249,7 +249,7 @@ Keyword tables, all lists of Roman + Devanagari-normalised forms:
 - `REVISION_KW`: `par ab`, `lekin ab`, `ab`, `ab total`, `badal ke`, `change karke`, `ab se`.
 - `UNDO_KW`: undo, `wapas`, `pichla`, `last change`, `pehle jaisa`, `cancel last`. `REDO_KW`: redo, `phir se lagao`.
 - `DISCOUNT_KW` (minus): kam, ghata, discount, off, chhoot, `kam kar do`. `EXTRA_KW` (plus): badha, extra, upar se, `aur de dunga`.
-- Name prefixes/suffixes: `ji, jee, bhai, bhaiya, sahab, saab, sir, madam, mam`. Name context patterns: `<Name> (ji)? (ke|ki|ka) (ghar|dukaan|shop|office|kaam|event|shaadi)`, `client <Name>`, `<Name> (ji)? se baat`, `naam <Name> hai`.
+- Name prefixes/suffixes: `ji, jee, bhai, bhaiya, sahab, saab, sir, madam, mam`. Name context patterns: `<Name> (ji)? (ke|ki|ka) (ghar|dukaan|shop|office|kaam|event|shaadi)`, `client <Name>`, `<Name> (ji)? se baat`, `naam <Name> hai`. Words from `NAME_BLOCKLIST` and `ORDINARY_WORDS` are no part of a name.
 - `ITEM_GLOSS`: at least 30 entries mapping Hinglish item words to `{en, hi}` for bilingual receipts, for example `wiring → {Wiring, वायरिंग}`, `fan → {Fan, पंखा}`, `tile → {Tile work, टाइल का काम}`, `plumbing → {Plumbing, प्लंबिंग}`, `paint → {Painting, पेंटिंग}`, `silai → {Stitching, सिलाई}`, `catering → {Catering, खानपान}`, `decoration → {Decoration, सजावट}`, `balcony → {Balcony, बालकनी}`, `logo → {Logo design, लोगो डिज़ाइन}`, `website → {Website, वेबसाइट}`. Unknown items are printed as spoken.
 - `TRADE_NOUNS`: the item-head words used by item extraction (wiring, fitting, installation, repair, painting, polish, silai, stitching, catering, decoration, design, shoot, editing, fan, light, switch, tile, plumbing, pipe, cement, plaster, ...).
 

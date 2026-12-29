@@ -14,7 +14,9 @@ from typing import Any, Iterable, Optional, Sequence, Union
 
 from . import dates, numbers, phonetic
 from . import lexicon as lx
-from .normalize import FILLER_WORDS, Token, is_devanagari, strip_fillers, tokenize
+from .normalize import (
+    FILLER_WORDS, Token, fold_devanagari, is_devanagari, strip_fillers, tokenize,
+)
 
 CLIENT_PH = "<client>"
 DATE_PH = "<date>"
@@ -118,6 +120,8 @@ _NOT_NAMES = (
     | frozenset(dates.MONTHS) | lx.NAME_CONTEXT_SET | POSSESSIVES
 )
 
+_ORDINARY = frozenset(map(fold_devanagari, lx.ORDINARY_WORDS))
+
 
 def _is_name(tok: str) -> bool:
     if len(tok) < 2 or tok in _NOT_NAMES or numbers.word_value(tok) is not None:
@@ -125,10 +129,15 @@ def _is_name(tok: str) -> bool:
     return (tok.isascii() and tok.isalpha()) or is_devanagari(tok)
 
 
+def _is_ordinary(tok: str) -> bool:
+    """Whether a Devanagari word is no part of a name. The Roman ones are in the blocklist."""
+    return is_devanagari(tok) and fold_devanagari(tok) in _ORDINARY
+
+
 def _is_full_name(first: Token, second: Token) -> bool:
     """First name and surname: both with a capital letter, or in Devanagari, which has none."""
     if is_devanagari(first.text) and is_devanagari(second.text):
-        return first.text not in lx.NOT_FIRST_NAMES
+        return not _is_ordinary(first.text)
     return first.surface[:1].isupper() and second.surface[:1].isupper()
 
 
@@ -182,7 +191,7 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
                 pattern = f"{texts[j]} {texts[j + 1]}"
         elif j + 1 < n and texts[j] == "se" and texts[j + 1] == "baat":
             pattern = "se baat"
-        elif has_honorific and at_clause_start:
+        elif has_honorific and at_clause_start and not _is_ordinary(texts[i]):
             # "Ramesh Ji ghar ka kaam ..." (no "ke"): a name + honorific opening the clause.
             return _client_record(tokens, i, i + 1, j, "honorific", span_start=i)
         if pattern:

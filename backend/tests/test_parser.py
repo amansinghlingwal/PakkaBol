@@ -262,6 +262,29 @@ def test_client_patterns():
     assert parse("ramesh ke ghar ka kaam").slots["client_name"] == "Ramesh"
 
 
+@pytest.mark.parametrize("text", [
+    "Haan ji, total 18000 kar do", "haan ji total 18000 kar do", "हाँ जी, टोटल 18000 कर दो",
+    "Arre bhai total 18000 kar do", "सुनो भाई टोटल 18000 कर दो", "Namaste ji, total 18000 kar do",
+    "Ram Ram ji, total 18000 kar do", "मान जाओ भाई टोटल 18000 कर दो",
+    "Good Morning Sir, total 18000 kar do", "Jai Hind ji, total 18000 kar do",
+    "मान जाइए सर, टोटल 18000 कर दो", "भगवान कसम साहब, टोटल 18000 कर दो",
+    # Whoever is spoken to like this already has a deal, the open one.
+    "Bilkul Ramesh ji, total 18000 kar do", "नमस्ते रमेश जी टोटल 18000 कर दो",
+])
+def test_polite_words_are_no_client(text):
+    r = parse(text, V2, KNOWN)
+    assert r.intent == "patch"
+    assert r.slots["client_name"] == "Ramesh ji" and r.slots["current_total"] == 18000
+
+
+@pytest.mark.parametrize("text,name", [
+    ("डॉक्टर साहब के घर वायरिंग 5000", "डॉक्टर साहब"), ("Doctor sahab, wiring 5000", "Doctor sahab"),
+    ("पंडित जी, वायरिंग 5000", "पंडित जी"),
+])
+def test_a_title_can_stand_for_the_client(text, name):
+    assert parse(text).slots["client_name"] == name
+
+
 # ---------------------------------------------------------------------------
 # Devanagari input
 # ---------------------------------------------------------------------------
@@ -298,6 +321,7 @@ def test_devanagari_patch_and_digits():
     # A word that only stands in front of the name or behind it is not part of it.
     ("हमारे रमेश जी के घर वायरिंग 5000", "रमेश जी"),
     ("अरे सुनो रमेश जी के घर वायरिंग 5000", "रमेश जी"),
+    ("सुरेश ने रमेश जी के घर वायरिंग 5000", "रमेश जी"),
     ("client रमेश छत की वायरिंग 5000", "रमेश"),
     ("client रमेश छत का काम 5000", "रमेश"),
 ])
