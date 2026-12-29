@@ -4,6 +4,7 @@ import random
 
 import pytest
 
+from backend.parser.normalize import fold_devanagari
 from backend.parser.phonetic import (
     best_item_match, best_match, collapse_repeats, damerau_levenshtein,
     indic_key, item_similarity, name_similarity, romanize, similarity,
@@ -131,3 +132,14 @@ def test_item_matching():
     assert best_item_match("balkani wiring", items)[0] == "Balcony ki wiring"
     assert best_item_match("balcony wala", items)[0] == "Balcony ki wiring"
     assert best_item_match("pankha", items) is None
+
+
+@pytest.mark.parametrize("one,other,same", [
+    ("पम्प", "पंप", True), ("खम्भा", "खंभा", True), ("ठण्डा", "ठंडा", True), ("सन्तोष", "संतोष", True),
+    ("मन्ज़िल", "मंजिल", True), ("शङ्कर", "शंकर", True), ("पञ्जाब", "पंजाब", True), ("डान्स", "डांस", True),
+    # In front of anything else it is a sound of its own.
+    ("अन्ना", "अंना", False), ("उन्हें", "उंहें", False), ("अम्मा", "अंमा", False), ("जन्म", "जंम", False),
+    ("न्यू", "ंयू", False), ("नमक", "नंक", False),
+])
+def test_a_nasal_in_front_of_a_consonant_has_two_spellings(one, other, same):
+    assert (fold_devanagari(one) == fold_devanagari(other)) == same
