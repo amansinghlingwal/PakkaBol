@@ -17,13 +17,15 @@ from . import lexicon, numbers
 
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 _DEVANAGARI_RE = re.compile(r"[ऀ-ॿ]")
+# "पम्प" is another spelling of "पंप", and "पेन्टिंग" of "पेंटिंग".
+_NASAL = re.compile("[ङञणन]्(?=[क-घच-झट-ढत-धस])|म्(?=[प-भ])")
 
 
 def fold_devanagari(token: str) -> str:
-    """Fold spelling variants: drop nukta, chandrabindu -> anusvara, NFC."""
+    """Fold spelling variants: drop nukta, chandrabindu and nasal consonants -> anusvara, NFC."""
     decomposed = unicodedata.normalize("NFD", token)
     folded = decomposed.replace("़", "").replace("ँ", "ं")
-    return unicodedata.normalize("NFC", folded)
+    return unicodedata.normalize("NFC", _NASAL.sub("ं", folded))
 
 
 _RAW_LEXICON: dict[str, str] = {

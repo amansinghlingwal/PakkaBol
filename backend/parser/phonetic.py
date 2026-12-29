@@ -11,9 +11,9 @@ from __future__ import annotations
 import re
 import unicodedata
 from functools import lru_cache
-from typing import Iterable, Optional, Sequence
+from typing import Callable, Iterable, Optional, Sequence
 
-from .normalize import devanagari_to_roman, is_devanagari
+from .normalize import devanagari_to_roman, fold_devanagari, is_devanagari
 
 DEFAULT_THRESHOLD = 0.80
 # Only this much of a name or an item is compared. No real one is longer, and an endless one
@@ -70,6 +70,9 @@ _VOWELS: dict[str, str] = dict(zip("अआइईउऊऋऍएऐऑओऔ", "a
 # Behind a consonant a vowel is written as a sign, always 0x38 further on in Unicode.
 _VOWEL_SIGNS: dict[str, str] = {chr(ord(v) + 0x38): r for v, r in _VOWELS.items() if v != "अ"}
 _NUKTA, _VIRAMA, _NASALS = "\u093c", "\u094d", "\u0901\u0902"
+# कमरा, कमरे and कमरों are one word, so are सीढ़ी and सीढ़ियों, and परदा and पर्दा.
+_ENDING = re.compile("(?<=ि)(यां|यों)$|(ा|े|ें|ों)$")
+_LONG_VOWELS = str.maketrans("ीूैौॉईऊऐऔऑ", "िुेोाइउएओआ", _VIRAMA)
 
 
 def _strip_accents(word: str) -> str:
@@ -230,18 +233,13 @@ def strip_honorifics(name: str) -> str:
     return " ".join(w for w in _words(name) if devanagari_to_roman(w) not in HONORIFICS)
 
 
-def _token_scores(a_tokens: Sequence[str], b_tokens: Sequence[str]) -> list[float]:
+def _token_scores(a_tokens: Sequence[str], b_tokens: Sequence[str],
+                  compare: Callable[[str, str], float] = similarity) -> list[float]:
     """For each token of the longer list, its best similarity in the other list."""
     if not a_tokens or not b_tokens:
         return [0.0]
     longer, shorter = (a_tokens, b_tokens) if len(a_tokens) >= len(b_tokens) else (b_tokens, a_tokens)
-    return [max(similarity(t, s) for s in shorter) for t in longer]
-
-
-def token_set_similarity(a_tokens: Sequence[str], b_tokens: Sequence[str]) -> float:
-    """Average, over the longer list's tokens, of each token's best similarity in the other list."""
-    scores = _token_scores(a_tokens, b_tokens)
-    return sum(scores) / len(scores)
+    return [max(compare(t, s) for s in shorter) for t in longer]
 
 
 def name_similarity(a: str, b: str) -> float:
@@ -259,13 +257,32 @@ def _name_similarity(a: str, b: str) -> float:
     return sum(worst) / len(worst)
 
 
+@lru_cache(CACHE_SIZE)
+def _item_word_similarity(a: str, b: str) -> float:
+    """As `similarity`, but नल (tap) and नाली (drain) only look alike in Roman letters."""
+    if is_devanagari(a) and is_devanagari(b):
+        a, b = (_ENDING.sub("", fold_devanagari(w).translate(_LONG_VOWELS)) for w in (a, b))
+        return float(a == b)
+    return similarity(a, b)
+
+
 def _item_tokens(item: str) -> list[str]:
-    return [w for w in _words(item) if w not in ITEM_STOPWORDS and not w.isdigit()]
+    return [w for w in map(devanagari_to_roman, _words(item))
+            if w not in ITEM_STOPWORDS and not w.isdigit()]
+
+
+def _tokens_to_compare(a: str, b: str) -> tuple[list[str], list[str]]:
+    """The words of two items. "ka kaam" at the end of both does not make a gate a mattress."""
+    words, others = _item_tokens(a), _item_tokens(b)
+    if words[-1:] == others[-1:] == ["kaam"]:
+        return words[:-1], others[:-1]
+    return words, others
 
 
 def item_similarity(a: str, b: str) -> float:
     """Similarity of two work-item phrases ('balcony wiring' ~ 'balkani wiring')."""
-    return token_set_similarity(_item_tokens(a), _item_tokens(b))
+    scores = _token_scores(*_tokens_to_compare(a, b), _item_word_similarity)
+    return sum(scores) / len(scores)
 
 
 def item_coverage(query: str, item: str) -> float:
@@ -274,10 +291,10 @@ def item_coverage(query: str, item: str) -> float:
     Averaged over the query's tokens only, so a partial reference to a longer
     item still scores high. Used for remove/patch targets.
     """
-    q, it = _item_tokens(query), _item_tokens(item)
+    q, it = _tokens_to_compare(query, item)
     if not q or not it:
         return 0.0
-    return sum(max(similarity(t, s) for s in it) for t in q) / len(q)
+    return sum(max(_item_word_similarity(t, s) for s in it) for t in q) / len(q)
 
 
 def best_match(name: str, candidates: Iterable[str],
