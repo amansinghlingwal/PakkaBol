@@ -203,7 +203,8 @@ The spec left these open, or this build interprets it as follows:
 - **Dates display without zero-padding:** "Sat, 5 Dec 2026".
 - **"naam X hai" and "client X" rename the active deal** (`set_client`). Only "X ke ghar" or
   "X se baat" identify which deal is meant. With an active deal, naming a different known client
-  switches to that deal. With no active deal, T1 always creates a new one.
+  switches to that deal, and naming a new one starts a deal that takes nothing from the open one. With
+  no active deal, T1 always creates a new one.
 - **A spoken previous total plus a new total, with no item,** is a scope change: T2's "new total
   with a scope word".
 - **Removing an item is a scope change** (5.7 step 4 comes before patch). It is still listed in

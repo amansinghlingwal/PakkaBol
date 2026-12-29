@@ -272,7 +272,7 @@ Run the steps in this order. Each step appends to `trace`.
 Evaluate in this exact order, first match wins:
 1. `UNDO_KW` at the start of the utterance or alone → `undo`. `REDO_KW` → `redo`.
 2. No active deal → `new_deal`.
-3. A client name is present and `best_match(...)` against all known clients scores below 0.80 → `new_deal`.
+3. A client name is present and `best_match(...)` against all known clients scores below 0.80 → `new_deal`. The text is then read as if no deal was active.
 4. The utterance contains item ops (add/remove triggers or new `TRADE_NOUN` chunks) → `scope_change`.
 5. Otherwise, if it matches the patch grammar (5.8) → `patch`.
 6. Otherwise → `no_change`.

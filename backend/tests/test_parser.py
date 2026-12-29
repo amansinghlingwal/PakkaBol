@@ -209,6 +209,19 @@ def test_item_with_amount_and_set_item_amount():
     assert {"op": "set_item_amount", "item": "Balcony ki wiring", "value": 3000} in r.patch_ops
 
 
+@pytest.mark.parametrize("text", [
+    "Suresh ji ke ghar balcony ki wiring 3000, 3 fan fitting",
+    "Suresh ji ke ghar balcony ki wiring, 3000 rupaye",
+    "Suresh ji ke ghar, balcony ki wiring hata do",
+    "Suresh ji se baat hui, pehle 15000 bola tha par ab total 18500",
+    "nahi, Suresh ji ke ghar wiring, total 9000",
+])
+def test_open_deal_of_another_client_does_not_count(text):
+    alone, beside = parse(text, None, KNOWN), parse(text, V2, KNOWN)
+    for part in ("intent", "slots", "item_ops", "patch_ops", "warnings"):
+        assert getattr(beside, part) == getattr(alone, part)
+
+
 def test_client_patterns():
     assert parse("client Suresh, painting 5000").slots["client_name"] == "Suresh"
     assert parse("naam Mohd Imran hai").slots["client_name"] == "Mohd Imran"

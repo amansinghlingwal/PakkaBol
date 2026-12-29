@@ -254,6 +254,15 @@ def test_clients_in_hindi_letters_are_told_apart(client, surname):
     assert totals(client) == {f"रमेश{surname} जी": 16000, f"सुरेश{surname} जी": 9000}
 
 
+@pytest.mark.parametrize("name", ["Suresh ji ke ghar", "सुरेश जी के घर"])
+def test_new_client_with_the_same_work_as_the_open_deal(client, name):
+    ramesh = post(client, "Ramesh ji ke ghar wiring 5000, tile 3000")["deal_id"]
+    state = post(client, f"{name} wiring 4000, tile 2000", ramesh)["state"]
+    assert [(i["item"], i["delta_amount"]) for i in state["work_items"]] == [
+        ("Wiring", 4000), ("Tile", 2000)]
+    assert state["current_total"] == 6000
+
+
 def test_items_in_hindi_letters_are_told_apart(client):
     r = post(client, "रमेश जी के घर छत की वायरिंग 3000 और गैराज की वायरिंग 4000")
     r = post(client, "गैराज की वायरिंग हटा दो", r["deal_id"])
@@ -279,6 +288,12 @@ def test_two_deals_with_the_same_client_in_two_scripts(client):
     # From another deal, the exact spelling decides.
     assert post(client, "Ramesh ji ke ghar, advance 600", other)["deal_id"] == typed
     assert post(client, "रमेश जी के घर, advance 600", other)["deal_id"] == spoken
+
+
+def test_with_two_deals_of_one_client_the_open_one_is_meant(client):
+    deals = [post(client, f"Ramesh ji ke ghar {work}")["deal_id"] for work in ("wiring", "tile")]
+    for deal in deals:
+        assert post(client, "Ramesh ji ke ghar, advance 500", deal)["deal_id"] == deal
 
 
 def test_known_client_without_active_deal_starts_new_deal(client):

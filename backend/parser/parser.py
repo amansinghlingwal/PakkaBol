@@ -551,6 +551,11 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
             if match[1] >= phonetic.DEFAULT_THRESHOLD:
                 slots["client_match"] = match[0]
             trace.append(f"client: '{client['display']}' vs '{match[0]}' ({match[1]:.2f})")
+        if (active_state and slots["client_match"] is None
+                and client["pattern"] not in ("client", "naam")):
+            # The open deal is another client's: its items and total have nothing to do with this.
+            active_state = None
+            trace.append("client: not among known deals, so the open deal does not count")
     elif active_state and active_state.get("client_name"):
         slots.update(client_name=active_state["client_name"], client_source="active",
                      client_match=active_state["client_name"])
@@ -694,9 +699,6 @@ def _decide_intent(res: ParseResult, w: _Work, active_state: Optional[dict],
         return "no_change"
     if active_state is None:
         trace.append("intent: new_deal (no active deal)")
-        return "new_deal"
-    if client and client["pattern"] not in ("client", "naam") and s["client_match"] is None:
-        trace.append("intent: new_deal (client not among known deals)")
         return "new_deal"
     first = next((t for t in w.toks if t not in (",", CLIENT_PH)), "")
     value_ops = [o for o in res.patch_ops if o["op"] != "remove_item"]

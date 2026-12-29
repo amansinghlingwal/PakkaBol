@@ -142,7 +142,8 @@ class Engine:
         # With no active deal, T1 applies and a new deal is created.
         match = p.slots.get("client_match")
         if (deal_id and p.slots.get("client_source") == "spoken" and match in clients
-                and clients[match] != deal_id and p.intent not in ("undo", "redo")):
+                and clients[match] != deal_id and match != (active or {}).get("client_name")
+                and p.intent not in ("undo", "redo")):
             deal_id = clients[match]
             current = self.store.current(deal_id)
             p.trace.append(f"engine: switched to deal {deal_id} for '{match}'")
