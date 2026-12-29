@@ -157,8 +157,10 @@ _HELPERS_BEHIND_KAR = _HELPERS | _sounds("गया गए गयी गई द�
 
 
 def _is_name(tok: str) -> bool:
-    if len(tok) < 2 or tok in _NOT_NAMES or numbers.word_value(tok) is not None:
+    if len(tok) < 2 or tok in _NOT_NAMES:
         return False
+    if numbers.word_value(tok) is not None:
+        return tok in lx.NAMES_LIKE_NUMBERS
     return (tok.isascii() and tok.isalpha()) or is_devanagari(tok)
 
 
@@ -178,12 +180,31 @@ def _says_something(tok: str) -> bool:
         _in(tok, _ABOUT_CLIENT) or _sound(tok).endswith(("ega", "enge", "egi")))
 
 
+def _stays_a_number(tokens: Sequence[Token], texts: Sequence[str], i: int) -> bool:
+    """Whether "das" means ten here: "client das fan chahiye", "Das hazar", "flat number das ke ghar",
+    but not "Ramesh Das ji", "client Das painting" or "client das, painting"."""
+    if texts[i] not in lx.NAMES_LIKE_NUMBERS:
+        return False
+    before = texts[i - 1] if i else ""
+    # In Devanagari there is no doubt: दस is ten, the surname is दास.
+    if (is_devanagari(tokens[i].surface) or before in lx.ADDRESS_WORDS
+            or numbers.parse_span(texts[i:i + 2], 0).end > 1):
+        return True
+    capitals = [t.surface[:1].isupper() for t in tokens[i:i + 3]] + [False, False]
+    end = i + 1
+    if capitals[1] and _is_name(texts[end]):    # "client Das Gupta painting"
+        end += 1
+    return not (capitals[0] and not capitals[end - i] or before == "naam"
+                or _name_ends(texts, end) or texts[end] == "ne")
+
+
 def _is_about_client(tokens: Sequence[Token], texts: Sequence[str], i: int) -> bool:
     """Whether the word behind "client" or "naam" is no name: "client बोल रहा है"."""
     word, after, next_after = [*texts[i:i + 3], ",", ","][:3]
-    if after in ("mein", "me"):                 # "client Delhi mein hai"
+    if after in ("mein", "me") or _stays_a_number(tokens, texts, i):    # "client Delhi mein hai"
         return True
-    surname = _is_name(after) and not _says_something(after)
+    surname = (_is_name(after) and not _says_something(after)
+               and not _stays_a_number(tokens, texts, i + 1))
     if texts[i - 1] == "naam" and (after == "hai" or surname and next_after == "hai"):
         return False                            # "naam Abhi hai", "naam Abhi Sharma hai"
     # A capital letter that the next word doesn't have is there on purpose: "client Amir hai".
@@ -239,7 +260,8 @@ def _name_end(tokens: Sequence[Token], texts: Sequence[str], start: int) -> int:
     while (end < min(start + 3, len(texts)) and _is_name(texts[end])
            and (tokens[end].surface[:1].isupper() or is_devanagari(texts[end]))
            and not _is_ordinary(texts[end], by_sound=end == start + 2)
-           and not (is_devanagari(texts[end]) and _says_something(texts[end]))):
+           and not (is_devanagari(texts[end]) and _says_something(texts[end]))
+           and not _stays_a_number(tokens, texts, end)):
         end += 1
     # Capital letters show how far a name goes. In Devanagari only the next word can.
     if is_devanagari(texts[end - 1]) and not _name_ends(texts, end):
@@ -277,7 +299,7 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
             if texts[i] == "naam" and j < n and texts[j] == "hai":
                 j += 1
             return _client_record(tokens, start, name_end, j, texts[i], span_start=i)
-        if not _is_name(texts[i]):
+        if not _is_name(texts[i]) or _stays_a_number(tokens, texts, i):
             continue
         start, name_end = _name_start(tokens, i), i + 1
         at_clause_start = start == 0 or texts[start - 1] == ","
@@ -301,6 +323,8 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
         elif j + 1 < n and texts[j] == "se" and texts[j + 1] == "baat":
             pattern = "se baat"
         elif (has_honorific and at_clause_start and (start == i or texts[j - 1] in ("ji", "jee"))
+              # "das ji" can also be the answer "ten, sir".
+              and (texts[i] not in lx.NAMES_LIKE_NUMBERS or tokens[i].surface[:1].isupper())
               and not any(_is_ordinary(word, by_sound=start < i) for word in texts[start:i + 1])):
             # "Ramesh Ji ghar ka kaam ..." (no "ke"): a name + honorific opening the clause. Behind
             # two words or more only "ji" shows a name: "maan jaiye sir" asks somebody to agree.

@@ -383,6 +383,54 @@ def test_a_name_behind_client_stays_a_name(text, name):
     assert parse(text).slots["client_name"] == name
 
 
+@pytest.mark.parametrize("said,name", [
+    ("Ramesh Das ji ke ghar painting", "Ramesh Das ji"), ("Ramesh Das ke ghar painting", "Ramesh Das"),
+    ("Das ji, painting", "Das ji"), ("das ji ke ghar painting", "Das ji"),
+    ("Das se baat hui, painting", "Das"), ("Anil Kumar Das ji ke ghar painting", "Anil Kumar Das ji"),
+    ("Ramesh Das Gupta ji ke ghar painting", "Ramesh Das Gupta ji"),
+    ("Ramesh Bhai Das ke ghar painting", "Ramesh Bhai Das"),
+    ("client Ramesh Das, painting", "Ramesh Das"), ("client Ramesh Das painting", "Ramesh Das"),
+    ("client Das painting", "Das"), ("client das, painting", "Das"), ("client das ne bola painting", "Das"),
+    ("naam Das hai, painting", "Das"), ("naam Ramesh Das hai, painting", "Ramesh Das"),
+    ("client ka naam das kar do, painting", "Das"), ("client Das Gupta painting", "Das Gupta"),
+    ("Client Das Ne Bola Painting", "Das"), ("Client Ramesh Das Hai, Painting", "Ramesh Das"),
+    ("Baijayant Panda ji ke ghar painting", "Baijayant Panda ji"), ("Sattar bhai ke ghar painting", "Sattar bhai"),
+    ("Abdul Sattar ji, painting", "Abdul Sattar ji"),
+    ("Ramesh Bais ji ke ghar painting", "Ramesh Bais ji"), ("Satra ji ke ghar painting", "Satra ji"),
+    ("Pankaj Chauvan ji ke ghar painting", "Pankaj Chauvan ji"),
+])
+def test_a_number_word_can_be_a_surname(said, name):
+    r = parse(f"{said}, total 7000")
+    assert r.slots["client_name"] == name and r.slots["current_total"] == 7000
+
+
+@pytest.mark.parametrize("text,name,total", [
+    ("client das hazar dega", None, 10000), ("client Das hazar dega", None, 10000),
+    ("client das fan chahiye, total 9000", None, 9000), ("Client Das Fan Chahiye, Total 9000", None, 9000),
+    ("client Ramesh das hazar dega", "Ramesh", 10000), ("Client Ramesh Das Hazar Dega", "Ramesh", 10000),
+    ("client Ramesh Das rupaye kam karo, total 9000", "Ramesh", 9000),
+    ("client bees hazar dega", None, 20000), ("client das log, total 9000", None, 9000),
+    ("Client Das Din Baad Aayega, Total 9000", None, 9000),
+    ("Client Ramesh Das Din Baad Aayega, Total 9000", "Ramesh", 9000),
+    ("Client Sirf Das Hazar Dega", None, 10000), ("Client Abhi Das Hazar Dega", None, 10000),
+    ("das bhai aayenge, total 9000", None, 9000), ("nahi, das ji, total 9000", None, 9000),
+    ("दस जी के घर पेंटिंग, टोटल 9000", None, 9000), ("क्लाइंट दस, टोटल 9000", None, 9000),
+    ("क्लाइंट रमेश दस, टोटल 9000", "रमेश", 9000),
+    ("total das hazar sir", None, 10000), ("Ramesh ji ke ghar das fan, total 9000", "Ramesh ji", 9000),
+])
+def test_a_number_word_in_an_amount_is_no_surname(text, name, total):
+    r = parse(text)
+    assert r.slots["client_name"] == name and r.slots["current_total"] == total
+
+
+@pytest.mark.parametrize("place", ["flat number", "makan nambar", "sector", "block", "flat", "plot",
+                                   "gali", "ward", "room"])
+def test_a_number_in_an_address_is_no_surname(place):
+    for text in (f"{place} das ke ghar painting", f"{place} Das ke ghar painting"):
+        assert parse(text).slots["client_name"] is None
+        assert parse(text.title()).slots["client_name"] is None
+
+
 @pytest.mark.parametrize("text,name", [
     ("डॉक्टर साहब के घर वायरिंग 5000", "डॉक्टर साहब"), ("Doctor sahab, wiring 5000", "Doctor sahab"),
     ("पंडित जी, वायरिंग 5000", "पंडित जी"),

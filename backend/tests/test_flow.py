@@ -254,6 +254,14 @@ def test_clients_in_hindi_letters_are_told_apart(client, surname):
     assert totals(client) == {f"रमेश{surname} जी": 16000, f"सुरेश{surname} जी": 9000}
 
 
+def test_work_for_das_leaves_the_open_deal_alone(client):
+    suresh = post(client, "Suresh ji ke ghar wiring, total 20000")["deal_id"]
+    das = post(client, "Ramesh Das ji ke ghar painting 7000", suresh)
+    assert das["intent"] == "new_deal"
+    assert totals(client) == {"Suresh ji": 20000, "Ramesh Das ji": 7000}
+    assert post(client, "रमेश दास जी के घर टोटल 9000", suresh)["deal_id"] == das["deal_id"]
+
+
 @pytest.mark.parametrize("text,total", [
     ("client Anil, wiring 5000", 5000), ("client Anil ne bola total 18000 kar do", 18000),
     ("naam Anil hai, total 5000", 5000), ("client Anil, wiring", None),
