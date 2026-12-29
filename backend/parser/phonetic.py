@@ -10,9 +10,15 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 from typing import Iterable, Optional, Sequence
 
 DEFAULT_THRESHOLD = 0.80
+# Only this much of a name or an item is compared. No real one is longer, and an endless one
+# would keep the server busy.
+MAX_CHARACTERS = 100
+# Words and word pairs to remember. One request compares the same words many times.
+CACHE_SIZE = 10_000
 
 # Common written abbreviations expanded before keying.
 NAME_ALIASES: dict[str, str] = {
@@ -74,6 +80,7 @@ def collapse_repeats(word: str) -> str:
     return "".join(out)
 
 
+@lru_cache(CACHE_SIZE)
 def romanize(word: str) -> str:
     """Apply steps 1 to 3 (alias, collapse, digraphs, vowel classes) to one word."""
     w = word.strip().lower()
@@ -90,6 +97,7 @@ def romanize(word: str) -> str:
     return collapse_repeats(w)
 
 
+@lru_cache(CACHE_SIZE)
 def indic_key(word: str) -> str:
     """Return an Indic Soundex key (up to 6 chars) for a single Roman word.
 
@@ -118,29 +126,49 @@ def indic_key(word: str) -> str:
     return "".join(key)[:6]
 
 
+@lru_cache(CACHE_SIZE)
+def _letter_bits(word: str) -> dict[str, int]:
+    """For each letter of `word`, a number with bit k set where the letter is at position k."""
+    bits: dict[str, int] = {}
+    for k, ch in enumerate(word):
+        bits[ch] = bits.get(ch, 0) | 1 << k
+    return bits
+
+
 def damerau_levenshtein(a: str, b: str) -> int:
-    """Edit distance with adjacent transpositions (optimal string alignment)."""
-    la, lb = len(a), len(b)
-    if la == 0:
-        return lb
-    if lb == 0:
-        return la
-    d = [[0] * (lb + 1) for _ in range(la + 1)]
-    for i in range(la + 1):
-        d[i][0] = i
-    for j in range(lb + 1):
-        d[0][j] = j
-    for i in range(1, la + 1):
-        for j in range(1, lb + 1):
-            cost = 0 if a[i - 1] == b[j - 1] else 1
-            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
-            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
-                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
-    return d[la][lb]
+    """Edit distance with adjacent transpositions (optimal string alignment).
+
+    This is Hyyrö's bit-vector form of the usual table with a row per letter of `a` and a column
+    per letter of `b`. Neighbouring cells differ by at most 1, so two numbers describe a whole
+    column: bit k of `up` is set where row k is 1 more than the row above, `down` where it is 1
+    less. A column then takes a few operations instead of a loop over all rows. The tests check
+    the result against the plain table.
+    """
+    if len(a) < len(b):
+        a, b = b, a
+    letters = _letter_bits(a)
+    rows = (1 << len(a)) - 1
+    up, down, same, before = rows, 0, 0, 0
+    for ch in b:
+        here = letters.get(ch, 0)
+        crossed = ((~same & here) << 1) & before                    # two letters that swapped places
+        same = (((here & up) + up) ^ up) | here | down | crossed    # as the cell diagonally above
+        grew = (down | ~(same | up)) << 1 | 1                       # more than the column before
+        shrank = (same & up) << 1
+        up = rows & (shrank | ~(same | grew))
+        down = rows & grew & same
+        before = here
+    # The last column starts at len(b) in its top row. Its bottom row is the answer.
+    return len(b) + up.bit_count() - down.bit_count()
 
 
 def similarity(a: str, b: str) -> float:
     """Word similarity in [0, 1]: 0.5 x key match + 0.5 x (1 - normalised edit distance)."""
+    return _similarity(a, b) if a <= b else _similarity(b, a)      # remembered once for both orders
+
+
+@lru_cache(CACHE_SIZE)
+def _similarity(a: str, b: str) -> float:
     ra, rb = romanize(a), romanize(b)
     if not ra or not rb:
         return 1.0 if ra == rb else 0.0
@@ -150,7 +178,7 @@ def similarity(a: str, b: str) -> float:
 
 
 def _words(text: str) -> list[str]:
-    return [w for w in re.split(r"[\s,.\-_/]+", text.lower()) if w]
+    return [w for w in re.split(r"[\s,.\-_/]+", text[:MAX_CHARACTERS].lower()) if w]
 
 
 def strip_honorifics(name: str) -> str:
