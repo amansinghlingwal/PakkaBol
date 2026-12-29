@@ -254,6 +254,36 @@ def test_clients_in_hindi_letters_are_told_apart(client, surname):
     assert totals(client) == {f"रमेश{surname} जी": 16000, f"सुरेश{surname} जी": 9000}
 
 
+@pytest.mark.parametrize("text,total", [
+    ("client Anil, wiring 5000", 5000), ("client Anil ne bola total 18000 kar do", 18000),
+    ("naam Anil hai, total 5000", 5000), ("client Anil, wiring", None),
+    ("client Anil ne mana kiya", None), ("client: Anil, wiring 5000", 5000),
+])
+def test_work_for_another_client_leaves_the_open_deal_alone(client, text, total):
+    suresh = post(client, "Suresh ji ke ghar wiring, total 20000")["deal_id"]
+    r = post(client, text, suresh)
+    assert r["intent"] == "new_deal" and r["deal_id"] != suresh
+    assert totals(client) == {"Suresh ji": 20000, "Anil": total}
+
+
+@pytest.mark.parametrize("text,total", [
+    ("client Anil", 20000), ("client ka naam Anil hai", 20000), ("इसका client Anil कर दो", 20000),
+    ("client Anil hai, Suresh ji nahi", 20000), ("haan bhai, client Anil hai", 20000),
+    ("client ka sahi naam Anil hai", 20000), ("client Anil hona chahiye tha", 20000),
+    ("nahi, client Anil hai, total 18000", 18000),
+])
+def test_client_of_the_open_deal_can_be_corrected(client, text, total):
+    deal = post(client, "Suresh ji ke ghar wiring, total 20000")["deal_id"]
+    assert post(client, text, deal)["deal_id"] == deal
+    assert totals(client) == {"Anil": total}
+
+
+def test_open_deal_without_a_client_takes_the_first_one_named(client):
+    deal = post(client, "wiring, total 20000")["deal_id"]
+    assert post(client, "client Anil, advance 5000", deal)["deal_id"] == deal
+    assert totals(client) == {"Anil": 20000}
+
+
 @pytest.mark.parametrize("one,other", [
     ("Anil Kumar Sharma", "Sunil Kumar Sharma"), ("अनिल कुमार शर्मा", "सुनील कुमार शर्मा"),
     ("Narendra Kumar Sharma", "Harendra Kumar Sharma"), ("Ramesh Bhai Patel", "Ramesh Bhai Shah"),

@@ -237,6 +237,9 @@ def test_item_with_amount_and_set_item_amount():
     "Suresh ji ke ghar balcony ki wiring, 3000 rupaye",
     "Suresh ji ke ghar, balcony ki wiring hata do",
     "Suresh ji se baat hui, pehle 15000 bola tha par ab total 18500",
+    "client Suresh, wiring, total 9000", "naam Suresh hai, total 9000", "client सुरेश वायरिंग 9000",
+    "client Suresh, no advance", "client Suresh, painting", "client Suresh, deadline kal",
+    "client Suresh ne mana kar diya", "naya client Suresh", "nahi, client Suresh ke ghar ka kaam",
     "nahi, Suresh ji ke ghar wiring, total 9000",
 ])
 def test_open_deal_of_another_client_does_not_count(text):

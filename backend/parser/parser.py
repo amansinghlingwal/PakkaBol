@@ -633,6 +633,16 @@ def _classify_dates(w: _Work, found: list[dates.DateMatch], slots: dict, trace: 
 # Main entry
 # ---------------------------------------------------------------------------
 
+def _corrects_the_name(w: _Work, active_state: dict) -> bool:
+    """Whether "client Anil" corrects the name in the open deal. It does so on its own, also as
+    "client Anil hai, Suresh nahi", and in "nahi, client Anil hai, total 18000". With anything else,
+    such as work, it is about a deal of Anil's own."""
+    if w.toks[0] in lx.CORRECTION_WORDS:
+        return (lx.TRADE_NOUN_SET | lx.NAME_CONTEXT_SET).isdisjoint(w.toks)
+    old_name = {t.text for t in tokenize(active_state["client_name"])}
+    return lx.AROUND_A_NAME | old_name >= set(w.toks)
+
+
 def parse_utterance(text: str, today: Optional[datetime] = None,
                     active_state: Optional[dict] = None,
                     known_clients: Iterable[str] = ()) -> ParseResult:
@@ -677,11 +687,6 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
             if match[1] >= phonetic.DEFAULT_THRESHOLD:
                 slots["client_match"] = match[0]
             trace.append(f"client: '{client['display']}' vs '{match[0]}' ({match[1]:.2f})")
-        if (active_state and slots["client_match"] is None
-                and client["pattern"] not in ("client", "naam")):
-            # The open deal is another client's: its items and total have nothing to do with this.
-            active_state = None
-            trace.append("client: not among known deals, so the open deal does not count")
     elif active_state and active_state.get("client_name"):
         slots.update(client_name=active_state["client_name"], client_source="active",
                      client_match=active_state["client_name"])
@@ -696,6 +701,12 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
     # Steps 3-5: dates first (so their numbers are not read as money), then amounts.
     found_dates = _find_dates(w, today, trace)
     money = _find_money(w, res.warnings, trace)
+    if (client and active_state and slots["client_match"] is None
+            and (client["pattern"] not in ("client", "naam")
+                 or active_state.get("client_name") and not _corrects_the_name(w, active_state))):
+        # The open deal is another client's: its items and total have nothing to do with this.
+        active_state = None
+        trace.append("client: not among known deals, so the open deal does not count")
     chunks = _split_chunks(w)
     for m in money:
         m.chunk = w.chunk_of[m.start]

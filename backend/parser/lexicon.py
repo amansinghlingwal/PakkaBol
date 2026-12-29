@@ -321,6 +321,13 @@ DEADLINE_WORDS = words(DEADLINE_KW)
 HONORIFIC_WORDS = words(HONORIFICS)
 TRADE_NOUN_SET = frozenset(TRADE_NOUNS)
 REPAIR_VERB_SET = frozenset(REPAIR_VERBS)
+# All that may stand around a name that only corrects the open deal: "nahi, iska client Anil hai".
+AROUND_A_NAME = CORRECTION_WORDS | frozenset("""
+    <client> , client naam ka ke ki hai hain ho hona hoga chahiye tha to kar karo kardo karna do rakho
+    rakh likho likh likhna badal badlo change is iska ye yeh ab deal haan arre are yaar please sahi
+    asli poora pura इस इसका यह ये होना करना लिखो लिख लिखना लिखिए बदल बदलो डील दीजिए कीजिए हाँ हां
+    अरे यार प्लीज तो असली
+""".split())
 UPPERCASE_SET = frozenset(UPPERCASE_WORDS)
 NAME_CONTEXT_SET = frozenset(NAME_CONTEXT_NOUNS)
 

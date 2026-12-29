@@ -219,10 +219,11 @@ The spec left these open, or this build interprets it as follows:
   is a date. Three-letter weekday forms (sat, sun, mon) count only after "agle" or "is", because "sat"
   is also 7.
 - **Dates display without zero-padding:** "Sat, 5 Dec 2026".
-- **"naam X hai" and "client X" rename the active deal** (`set_client`). Only "X ke ghar" or
-  "X se baat" identify which deal is meant. With an active deal, naming a different known client
-  switches to that deal, and naming a new one starts a deal that takes nothing from the open one. With
-  no active deal, T1 always creates a new one.
+- **"client X" renames the active deal only on its own** (`set_client`). "client Anil", "naam Anil
+  hai" and "nahi, client Anil hai, total 18000" correct the name. "client Anil, wiring 5000" is work
+  for somebody else, like "Anil ke ghar wiring 5000". With an active deal, naming a different known
+  client switches to that deal, and naming a new one starts a deal that takes nothing from the open
+  one. With no active deal, T1 always creates a new one.
 - **A spoken previous total plus a new total, with no item,** is a scope change: T2's "new total
   with a scope word".
 - **Removing an item is a scope change** (5.7 step 4 comes before patch). It is still listed in

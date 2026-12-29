@@ -274,7 +274,7 @@ Run the steps in this order. Each step appends to `trace`.
 Evaluate in this exact order, first match wins:
 1. `UNDO_KW` at the start of the utterance or alone → `undo`. `REDO_KW` → `redo`.
 2. No active deal → `new_deal`.
-3. A client name is present and `best_match(...)` against all known clients scores below 0.80 → `new_deal`. The text is then read as if no deal was active.
+3. A client name is present and `best_match(...)` against all known clients scores below 0.80 → `new_deal`. The text is then read as if no deal was active. Two exceptions: `client <X>` or `naam <X> hai` on its own corrects the name (`set_client` in 5.8), and an active deal without a client takes the name.
 4. The utterance contains item ops (add/remove triggers or new `TRADE_NOUN` chunks) → `scope_change`.
 5. Otherwise, if it matches the patch grammar (5.8) → `patch`.
 6. Otherwise → `no_change`.
@@ -294,7 +294,7 @@ Each row produces a `patch_op`. Numbers use 5.2, dates use 5.3.
 | `advance nahi`, `koi advance nahi`, `advance hata do` | `set_advance(0)` |
 | `advance <date> tak` | `set_advance_by(date)` |
 | `deadline <date>`, `<date> tak kar do`, `kaam <date> tak` | `set_deadline(date)` |
-| `naam <X> hai`, `client <X>` | `set_client(X)` |
+| `naam <X> hai`, `client <X>` on its own; `nahi, client <X> hai` also with a total or a date | `set_client(X)` |
 | `<item> hata do`, `<item> nikal do`, `<item> nahi chahiye` | `remove_item(item)` (phonetic match, threshold 0.80; below it emit `ITEM_NOT_FOUND`) |
 | `<item> ka N kar do` | `set_item_amount(item, N)`, then total is recomputed by I1 |
 
