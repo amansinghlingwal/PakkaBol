@@ -282,6 +282,13 @@ def _is_ambiguous_word(tokens: Sequence[str], i: int) -> bool:
     return False
 
 
+def _after_currency(tokens: Sequence[str], i: int) -> int:
+    """Index of the first token from i on that is not a rupee marker in front of a number."""
+    while i < len(tokens) and is_currency(tokens[i]) and tokens[i] != "-":
+        i += 1
+    return i
+
+
 def parse_span(tokens: Sequence[str], start: int) -> Optional[AmountSpan]:
     """Parse one number expression beginning at tokens[start].
 
@@ -291,11 +298,8 @@ def parse_span(tokens: Sequence[str], start: int) -> Optional[AmountSpan]:
     next number. Parsing stops at the first non-numeric token.
     """
     n = len(tokens)
-    i = start
-    has_currency = False
-    while i < n and is_currency(tokens[i]) and tokens[i] != "-":
-        has_currency = True
-        i += 1
+    i = _after_currency(tokens, start)
+    has_currency = i > start
 
     total = 0.0
     current = 0.0
@@ -385,7 +389,8 @@ def find_amounts(tokens: Sequence[str]) -> list[AmountSpan]:
             spans.append(span)
             i = span.end
         else:
-            i += 1
+            # Without a number behind it, the rest of a run of rupee markers has none either.
+            i = max(i + 1, _after_currency(tokens, i))
     return spans
 
 

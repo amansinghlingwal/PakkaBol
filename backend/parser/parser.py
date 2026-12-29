@@ -332,7 +332,7 @@ def _find_items(w: _Work, chunks: list[_Chunk], active_state: Optional[dict],
             context.append("bhi")
         owned = {ci}
         for cj in range(ci + 1, len(chunks)):
-            if chunks[cj].clause != c.clause or has_head[cj]:
+            if not has_head[ci] or chunks[cj].clause != c.clause or has_head[cj]:
                 break
             context += w.toks[chunks[cj].start:chunks[cj].end]
             owned.add(cj)
