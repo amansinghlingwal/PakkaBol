@@ -329,6 +329,52 @@ def test_polite_words_are_no_client(text):
     assert r.slots["client_name"] == "Ramesh ji" and r.slots["current_total"] == 18000
 
 
+@pytest.mark.parametrize("said", [
+    "ne bola", "bola", "bolta hai", "bol raha hai", "keh raha tha", "chahta hai", "maang raha hai",
+    "poochh raha tha", "maan gaya", "sochega", "sochegi", "sochenge", "abhi bola", "bahut pareshan hai", "khush hai",
+    "raazi ho gaya", "ready hai", "jhagda kar raha hai", "said", "wants", "is happy, make",
+    "shaam ko aaya,", "sochke bola", "baar baar bola", "neeche aaya tha,", "udhaar mein bola",
+    "Delhi mein hai,", "dilli me hai,",
+    "kehta tha", "poochta tha", "naraaz hai", "wahi bola", "bada aadmi hai", "bill maanga",
+    # Not in any list: what follows shows that it is no name.
+    "dhamka raha hai", "postpone kiya", "bargain kar raha hai", "impatient ho gaya",
+    # Capital letters at random, as speech-to-text writes them.
+    "Maan Gaya", "Bahut Khush Hai,",
+    "ने बोला", "बोल रहा है", "बोलता है", "कहता है", "चाहता है", "मांग रहा है", "मान गया", "सोचेगा",
+    "अभी बोला", "बहुत परेशान है", "खुश है", "राज़ी हो गया", "रेडी है", "झगड़ा कर रहा है",
+    "शाम को आया", "सोचकर बोला", "बार बार बोला", "yaad dila raha hai", "अलग बोल रहा है",
+    "ka naam batana bhool gaya hai,", "ka naam yaad nahi hai,", "का नाम याद नहीं है",
+])
+def test_what_is_said_about_the_client_is_no_name(said):
+    r = parse(f"client {said} total 18000 kar do", V2, KNOWN)
+    assert r.intent == "patch"
+    assert r.slots["client_name"] == "Ramesh ji" and r.slots["current_total"] == 18000
+
+
+@pytest.mark.parametrize("text,name", [
+    ("client Ramesh bol raha hai total 18000", "Ramesh"), ("client रमेश बोल रहा है टोटल 18000", "रमेश"),
+    ("client Ramesh ne bola total 18000", "Ramesh"), ("client Ramesh gaya, total 18000", "Ramesh"),
+    # First names that sound like an ordinary word.
+    ("client Abhi Sharma, total 18000", "Abhi Sharma"), ("client Abhi ji, total 18000", "Abhi ji"),
+    ("client Abhi, total 18000", "Abhi"), ("client Meera, total 18000", "Meera"),
+    ("client Lata hai, total 18000", "Lata"), ("client Rakhi ne bola total 18000", "Rakhi"),
+    ("client राखी, टोटल 18000", "राखी"), ("client दिया शर्मा, टोटल 18000", "दिया शर्मा"),
+    ("client Reddy hai, total 18000", "Reddy"), ("client Negi bola total 18000", "Negi"),
+    ("client Anil Rahi, total 18000", "Anil Rahi"), ("client shri ramesh, total 18000", "Shri"),
+    ("client Suresh Jana, total 18000", "Suresh Jana"),
+    ("naam Happy hai, total 18000", "Happy"), ("client रमेश खुश है, टोटल 18000", "रमेश"),
+    # A capital letter that the next word doesn't have is there on purpose.
+    ("client Amir hai, total 18000", "Amir"), ("client Happy bol raha hai total 18000", "Happy"),
+    # "bh" is not "b": भागा, थोड़ी, सौदा and घणी are no reason to miss these.
+    ("client bagga ji, total 18000", "Bagga ji"), ("client todi, total 18000", "Todi"),
+    ("client sodha ne bola total 18000", "Sodha"), ("client thakkar, total 18000", "Thakkar"),
+    ("client saeed bhai, total 18000", "Saeed bhai"), ("client amir, total 18000", "Amir"),
+    ("naam abhi hai, total 18000", "Abhi"), ("नाम अभी शर्मा है, टोटल 18000", "अभी शर्मा"),
+])
+def test_a_name_behind_client_stays_a_name(text, name):
+    assert parse(text).slots["client_name"] == name
+
+
 @pytest.mark.parametrize("text,name", [
     ("डॉक्टर साहब के घर वायरिंग 5000", "डॉक्टर साहब"), ("Doctor sahab, wiring 5000", "Doctor sahab"),
     ("पंडित जी, वायरिंग 5000", "पंडित जी"),

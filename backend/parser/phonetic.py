@@ -91,7 +91,7 @@ def collapse_repeats(word: str) -> str:
     return "".join(out)
 
 
-def _spell_in_roman(word: str) -> str:
+def spell_in_roman(word: str) -> str:
     """Spell a Devanagari word the way it sounds: 'राजकुमार' -> 'rajkumar'.
 
     A consonant without a vowel sign has an "a" behind it. It is silent at the end of a word, and
@@ -124,7 +124,7 @@ def romanize(word: str) -> str:
     """Apply steps 1 to 3 (alias, collapse, digraphs, vowel classes) to one word."""
     w = word.strip().lower()
     if is_devanagari(w):
-        w = _spell_in_roman(w)
+        w = spell_in_roman(w)
     w = NAME_ALIASES.get(w, w)
     w = _strip_accents(w.replace("ś", "s").replace("ṣ", "s"))
     w = _NON_ALPHA.sub("", w)

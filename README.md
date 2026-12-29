@@ -176,7 +176,7 @@ The spec left these open, or this build interprets it as follows:
 - **Context words override number words.** "do" after a verb ("kar do", "hata do") is not 2, and
   "saath mein" is not 60.
 - **Capital letters are not evidence of a name.** Chrome's speech-to-text capitalises words at random
-  ("Ghar Ki TV Sahi Kahana"), so a capital letter is ignored. For weak context nouns ("ka kaam",
+  ("Ghar Ki TV Sahi Kahana"), so a capital alone proves nothing. For weak context nouns ("ka kaam",
   "ka order", "ka function", "ki party"), the word before must have an honorific or be in
   Devanagari. This stops "chhat ka kaam" (roof work) and "Ghay ka kaam" (a mishearing of "ghar")
   from becoming clients. Strong nouns (ghar, dukaan, shop, office, shaadi…) still work.
@@ -192,6 +192,10 @@ The spec left these open, or this build interprets it as follows:
   "Ramesh bhai ke ghar" stays Ramesh with an honorific.
 - **Two names are as similar as their two worst words.** Anil Kumar Sharma and Sunil Kumar Sharma have
   two of three words in common and are still two clients.
+- **Not every word behind "client" is a name.** "client ne bola" and "client khush hai" are about the
+  client of the open deal. A list keeps such words out, and "raha hai" or "kar diya" gives away a verb
+  that is not in it. Any other word becomes a client, also in "client doctor hai". A name that is a
+  word as well needs a capital letter: "client Happy hai" is a client, "client happy hai" is not.
 - **A name + honorific opening a clause is a client,** even without "ke ghar": "Ramesh Ji ghar ka
   kaam…". This applies only at the start of the utterance or right after a comma, so "kaam karna hai
   Ramesh ji" or "theek hai ji" don't invent clients. Behind two or three words only "ji" counts,
