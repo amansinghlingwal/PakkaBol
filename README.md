@@ -182,7 +182,8 @@ The spec left these open, or this build interprets it as follows:
   from becoming clients. Strong nouns (ghar, dukaan, shop, office, shaadi…) still work.
 - **Names and items in Devanagari are spelled out in Roman before they are compared.** "राजकुमार" is
   read as "rajkumar", without the "a" that nobody says. If two clients sound the same, the one whose
-  deal is open wins, then the one spelled the same way.
+  deal is open wins, then the one spelled the same way. Two items that are both in Devanagari are
+  compared as spelled, apart from their endings, because नल (tap) and नाली (drain) look alike in Roman.
 - **Up to three Devanagari words before "जी के घर" are one name.** There are no capital letters to go
   by, so a list keeps out words like "हमारे" and "अरे". In Roman letters each word of a name needs a
   capital letter, and the list keeps out "Suno", which has one because it starts the sentence.

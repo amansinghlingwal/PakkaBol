@@ -235,7 +235,7 @@ Provide `damerau_levenshtein(a, b)` and `similarity(a, b) -> float` (0 to 1) com
 
 Must-match pairs (in `test_phonetic.py`): `Ramesh / Rameshh / Ramesh jee`, `Sharma / Sarma / Sharmaa`, `Suresh / Sureshh`, `Mohd / Mohammad / Muhammad / Mohammed`, `Kumar / Kumaar`, `Singh / Sing`, `Venkat / Wenkat`, `Khan / Kaan`, `रमेश / Ramesh`, `राजकुमार / Rajkumar`, `अनिल कुमार शर्मा / Anil Kumar Sharma`. Must **not** match: `Ramesh / Rakesh`, `Suresh / Mahesh`, `Sharma / Verma`, `रमेश / सुरेश`, `Narendra Kumar Sharma / Harendra Kumar Sharma`.
 
-Work items (`balcony wiring` ≈ `balkani wiring`) use the same per-token similarity, averaged over all of the longer item's tokens.
+Work items (`balcony wiring` ≈ `balkani wiring`) use the same per-token similarity, averaged over all of the longer item's tokens. Two Devanagari words are compared as spelled instead, apart from endings and long vowels (`कमरा / कमरों` match, `नल / नाली` don't). `ka kaam` at the end of both items is left out.
 
 ### 5.5 `lexicon.py`
 

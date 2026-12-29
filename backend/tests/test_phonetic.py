@@ -134,6 +134,24 @@ def test_item_matching():
     assert best_item_match("pankha", items) is None
 
 
+def test_ka_kaam_makes_no_two_items_alike():
+    assert best_item_match("छत का काम", ["Wiring", "Chhat ka kaam"])[0] == "Chhat ka kaam"
+    assert best_item_match("छत का काम", ["नई छत का काम"])[0] == "नई छत का काम"
+    assert best_item_match("गेट का काम", ["गद्दे का काम"]) is None
+    assert best_item_match("gate ka kaam", ["Gadi ka kaam"]) is None
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("नल", "नाली", False), ("गाड़ी", "घड़ी", False), ("कमरा", "कैमरा", False), ("सफाई", "सोफे", False),
+    ("मिट्टी", "मिठाई", False), ("नाला", "नाली", False), ("फूल", "फॉल", False), ("ढुलाई", "धुलाई", False),
+    ("कमरा", "कमरे", True), ("कमरे", "कमरों", True), ("दीवार", "दीवारें", True), ("सीढ़ी", "सीढ़ियों", True),
+    ("सीढ़ी", "सीढी", True), ("परदा", "पर्दे", True), ("शॉवर", "शावर", True), ("बेडरूम", "बैडरूम", True),
+])
+def test_items_in_devanagari_are_compared_as_spelled(a, b, same):
+    assert (best_item_match(f"{a} का काम", ["Wiring", f"{b} का काम"]) is not None) == same
+    assert (best_item_match(f"{b} की पेंटिंग", [f"{a} की पेंटिंग"]) is not None) == same
+
+
 @pytest.mark.parametrize("one,other,same", [
     ("पम्प", "पंप", True), ("खम्भा", "खंभा", True), ("ठण्डा", "ठंडा", True), ("सन्तोष", "संतोष", True),
     ("मन्ज़िल", "मंजिल", True), ("शङ्कर", "शंकर", True), ("पञ्जाब", "पंजाब", True), ("डान्स", "डांस", True),
