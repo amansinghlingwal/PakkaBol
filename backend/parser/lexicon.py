@@ -245,6 +245,7 @@ ABOUT_CLIENT = ORDINARY_WORDS.union((verb + end for verb in _VERBS
     request demand approval cash cheque online message whatsapp material tension problem likes
     liked decided changed change cancelled cancel sent keeps got same full station receipt quotation
     estimate invoice date feedback review complaint confuse confused interested gpay upi weekend
+    plate प्लेट
 """.split())
 # Names that sound like one of these words, or like a verb in the future: "client Negi".
 CLIENT_NAMES = frozenset("""

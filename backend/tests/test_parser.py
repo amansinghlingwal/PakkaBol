@@ -334,7 +334,7 @@ def test_polite_words_are_no_client(text):
     "poochh raha tha", "maan gaya", "sochega", "sochegi", "sochenge", "abhi bola", "bahut pareshan hai", "khush hai",
     "raazi ho gaya", "ready hai", "jhagda kar raha hai", "said", "wants", "is happy, make",
     "shaam ko aaya,", "sochke bola", "baar baar bola", "neeche aaya tha,", "udhaar mein bola",
-    "Delhi mein hai,", "dilli me hai,",
+    "Delhi mein hai,", "dilli me hai,", "name plate lagana hai,",
     "kehta tha", "poochta tha", "naraaz hai", "wahi bola", "bada aadmi hai", "bill maanga",
     # Not in any list: what follows shows that it is no name.
     "dhamka raha hai", "postpone kiya", "bargain kar raha hai", "impatient ho gaya",
@@ -361,7 +361,7 @@ def test_what_is_said_about_the_client_is_no_name(said):
     ("client राखी, टोटल 18000", "राखी"), ("client दिया शर्मा, टोटल 18000", "दिया शर्मा"),
     ("client Reddy hai, total 18000", "Reddy"), ("client Negi bola total 18000", "Negi"),
     ("client Anil Rahi, total 18000", "Anil Rahi"), ("client shri ramesh, total 18000", "Shri"),
-    ("client Suresh Jana, total 18000", "Suresh Jana"),
+    ("client Suresh Jana, total 18000", "Suresh Jana"), ("name tag lagana, total 18000", None),
     ("naam Happy hai, total 18000", "Happy"), ("client रमेश खुश है, टोटल 18000", "रमेश"),
     # A capital letter that the next word doesn't have is there on purpose.
     ("client Amir hai, total 18000", "Amir"), ("client Happy bol raha hai total 18000", "Happy"),
@@ -370,6 +370,11 @@ def test_what_is_said_about_the_client_is_no_name(said):
     ("client sodha ne bola total 18000", "Sodha"), ("client thakkar, total 18000", "Thakkar"),
     ("client saeed bhai, total 18000", "Saeed bhai"), ("client amir, total 18000", "Amir"),
     ("naam abhi hai, total 18000", "Abhi"), ("नाम अभी शर्मा है, टोटल 18000", "अभी शर्मा"),
+    ("client name Anil, total 18000", "Anil"), ("client ka name Anil hai", "Anil"),
+    # Typed like a form.
+    ("Client Name: Anil, total 18000", "Anil"), ("client - anil, total 18000", "Anil"),
+    ("naam — Anil, total 18000", "Anil"), ("नाम: अनिल, टोटल 18000", "अनिल"),
+    ("क्लाइंट – अनिल, टोटल 18000", "अनिल"), ("क्लाइंट नेम: अनिल, टोटल 18000", "अनिल"),
 ])
 def test_a_name_behind_client_stays_a_name(text, name):
     assert parse(text).slots["client_name"] == name

@@ -261,6 +261,9 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
     texts = [t.text for t in tokens]
     n = len(texts)
     for i in range(n):
+        if texts[i] in ("name", "नेम") and "client" in texts[max(i - 2, 0):i]:
+            texts[i] = "naam"                   # "client name Anil", "client ka name Anil hai"
+    for i in range(n):
         if (texts[i] in ("client", "naam") and i + 1 < n and _is_name(texts[i + 1])
                 and not _is_about_client(tokens, texts, i + 1)):
             start = i + 1
