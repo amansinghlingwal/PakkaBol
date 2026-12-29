@@ -55,6 +55,7 @@ class _Money:
     value: int
     chunk: int = -1
     slot: Optional[str] = None
+    item: Optional[_Item] = None       # the item it is the price of
 
 
 @dataclass
@@ -422,6 +423,11 @@ def _baseline_after(after_tokens: Sequence[str]) -> Optional[str]:
     return None
 
 
+def _correction_between(w: _Work, old: _Money, new: _Money) -> Optional[str]:
+    """The word between two amounts that takes the first one back ('nahi', 'sorry'), if any."""
+    return next((t for t in w.toks[old.end:new.start] if t in lx.CORRECTION_WORDS), None)
+
+
 def _assign_slot(w: _Work, m: _Money, prev: Optional[_Money],
                  item_chunks: set[int]) -> tuple[str, str]:
     """Return (slot, reason) for one money span."""
@@ -453,8 +459,7 @@ def _assign_slot(w: _Work, m: _Money, prev: Optional[_Money],
     if setter:
         return "current_total", f"setter: {setter[2]}"
     if prev is not None and prev.slot:
-        between = w.toks[prev.end:m.start]
-        corr = next((t for t in between if t in lx.CORRECTION_WORDS), None)
+        corr = _correction_between(w, prev, m)
         if corr:
             return prev.slot, f"correction after '{corr}'"
     return "unassigned", "no keyword"
@@ -581,20 +586,28 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
     for m in money:
         m.slot, why = _assign_slot(w, m, prev, item_chunks)
         trace.append(f"amount {m.value} -> {m.slot} ({why})")
+        corrects = prev is not None and prev.slot == m.slot and _correction_between(w, prev, m)
         if m.slot in ("current_total", "previous_total", "advance_due"):
             if m.slot in holders:
                 trace.append(f"{m.slot}: {holders[m.slot].value} -> {m.value} "
                              f"({_override_reason(w, holders[m.slot], m)})")
             holders[m.slot] = m
             slots[m.slot] = m.value
-        elif m.slot == "discount":
-            slots["total_adjust"] -= m.value
-        elif m.slot == "extra":
-            slots["total_adjust"] += m.value
+        elif m.slot in ("discount", "extra"):
+            change = m.value - (prev.value if corrects else 0)
+            slots["total_adjust"] += change if m.slot == "extra" else -change
         elif m.slot == "item":
-            owner = min((it for it in items if m.chunk in it.chunks and it.trigger != "remove"),
-                        key=lambda it: abs(it.start - m.start))
-            owner.amount = m.value
+            near = [it for it in items if m.chunk in it.chunks and it.trigger != "remove"]
+            # With no item near, it corrects the price before ("wiring 5000, sorry 6000").
+            m.item = min(near, key=lambda it: abs(it.start - m.start)) if near else prev.item
+            if corrects and m.item is not prev.item and m.item.text == prev.item.text:
+                # "wiring 5000, sorry wiring 6000" is one item, not two.
+                items.remove(m.item)
+                prev.item.chunks |= m.item.chunks
+                m.item = prev.item
+            m.item.amount = m.value
+        elif corrects:
+            prev.slot = None                   # only the new amount is left to find a place for
         prev = m
 
     _place_lone_amount(money, items, slots, active_state, trace)

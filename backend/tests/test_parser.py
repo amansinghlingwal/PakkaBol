@@ -141,6 +141,27 @@ def test_self_correction_last_value_wins():
     assert r.slots["current_total"] == 16000
     assert "current_total: 15000 -> 16000 (self-correction)" in r.trace
     assert r.intent == "patch"
+    assert parse("2000 rupaye, nahi 2500").slots["current_total"] == 2500
+
+
+@pytest.mark.parametrize("text,items", [
+    ("wiring 5000, sorry 6000", [("add", "Wiring", 6000)]),
+    ("वायरिंग 5000, नहीं 6000", [("add", "Wiring", 6000)]),
+    ("वायरिंग 5000, सॉरी 6000", [("add", "Wiring", 6000)]),
+    ("wiring 5000, sorry wiring 6000", [("add", "Wiring", 6000)]),
+    ("wiring 5000, nahi painting 6000", [("add", "Wiring", 5000), ("add", "Painting", 6000)]),
+    ("wiring 5000, sorry 6000, nahi 7000", [("add", "Wiring", 7000)]),
+    ("wiring 5000 aur fan 800, nahi 900", [("add", "Wiring", 5000), ("add", "Fan", 900)]),
+    ("wiring 5000, sorry wiring 6000 500 advance dena hai unko 7000", [("add", "Wiring", 7000)]),
+    ("laptop sahi karna, 2000 rupaye, nahi 2500", [("add", "Laptop repair", 2500)]),
+])
+def test_corrected_price_after_a_comma(text, items):
+    assert items_of(parse(text)) == items
+
+
+def test_corrected_price_of_an_item_in_the_deal():
+    r = parse("balcony ki wiring 3000, nahi 3500", V2, KNOWN)
+    assert r.patch_ops == [{"op": "set_item_amount", "item": "Balcony ki wiring", "value": 3500}]
 
 
 def test_revision_is_not_a_correction():
@@ -161,6 +182,8 @@ def test_advance_nahi_sets_zero(text):
 @pytest.mark.parametrize("text,delta", [
     ("500 kam kar do", -500), ("1000 ghata do", -1000), ("2000 ka discount", -2000),
     ("1500 off", -1500), ("2000 badha do", 2000), ("upar se 700", 700),
+    ("500 kam kar do, sorry 600", -600), ("500 badha do, nahi 600", 600),
+    ("500 kam kar do, sorry 600 kam kar do", -600), ("500 kam kar do, aur 600 kam kar do", -1100),
 ])
 def test_discount_and_extra(text, delta):
     r = parse(text, V2, KNOWN)

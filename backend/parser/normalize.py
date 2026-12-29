@@ -56,6 +56,7 @@ _RAW_LEXICON: dict[str, str] = {
     "है": "hai", "हैं": "hain", "हो": "ho", "जाएगा": "jayega", "था": "tha", "थी": "thi",
     "बोला": "bola", "कहा": "kaha", "पहले": "pehle", "अब": "ab", "पर": "par",
     "लेकिन": "lekin", "गलत": "galat", "ग़लत": "galat", "रुको": "ruko", "मतलब": "matlab",
+    "सॉरी": "sorry",
     "वापस": "wapas", "पिछला": "pichla", "जैसा": "jaisa", "में": "mein", "से": "se",
     "के": "ke", "का": "ka", "की": "ki", "को": "ko", "वाला": "wala", "कोई": "koi",
     "नाम": "naam", "क्लाइंट": "client", "बात": "baat", "हुई": "hui", "सिर्फ": "sirf",

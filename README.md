@@ -195,6 +195,8 @@ The spec left these open, or this build interprets it as follows:
 - **A lone amount is not dropped.** One amount with no keyword goes to the only new item that has no
   price ("laptop sahi karna, 2000 rupaye"). With no item at all, it becomes the total. "15,000 mein"
   and "denge" also set the total.
+- **A corrected price doesn't have to name its item again.** "wiring 5000, sorry 6000" makes the wiring
+  ₹6,000. Discounts and extras work the same way.
 - **Dates are found before amounts,** so "5 december" never turns into ₹5. Trace lines still follow
   the spec's step order.
 - **Some date phrases need extra context.** A bare "3 din" is a duration. "3 din mein" or "3 din baad"
