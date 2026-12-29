@@ -141,6 +141,27 @@ def test_self_correction_last_value_wins():
     assert r.slots["current_total"] == 16000
     assert "current_total: 15000 -> 16000 (self-correction)" in r.trace
     assert r.intent == "patch"
+    assert parse("2000 rupaye, nahi 2500").slots["current_total"] == 2500
+
+
+@pytest.mark.parametrize("text,items", [
+    ("wiring 5000, sorry 6000", [("add", "Wiring", 6000)]),
+    ("वायरिंग 5000, नहीं 6000", [("add", "Wiring", 6000)]),
+    ("वायरिंग 5000, सॉरी 6000", [("add", "Wiring", 6000)]),
+    ("wiring 5000, sorry wiring 6000", [("add", "Wiring", 6000)]),
+    ("wiring 5000, nahi painting 6000", [("add", "Wiring", 5000), ("add", "Painting", 6000)]),
+    ("wiring 5000, sorry 6000, nahi 7000", [("add", "Wiring", 7000)]),
+    ("wiring 5000 aur fan 800, nahi 900", [("add", "Wiring", 5000), ("add", "Fan", 900)]),
+    ("wiring 5000, sorry wiring 6000 500 advance dena hai unko 7000", [("add", "Wiring", 7000)]),
+    ("laptop sahi karna, 2000 rupaye, nahi 2500", [("add", "Laptop repair", 2500)]),
+])
+def test_corrected_price_after_a_comma(text, items):
+    assert items_of(parse(text)) == items
+
+
+def test_corrected_price_of_an_item_in_the_deal():
+    r = parse("balcony ki wiring 3000, nahi 3500", V2, KNOWN)
+    assert r.patch_ops == [{"op": "set_item_amount", "item": "Balcony ki wiring", "value": 3500}]
 
 
 def test_revision_is_not_a_correction():
@@ -161,6 +182,8 @@ def test_advance_nahi_sets_zero(text):
 @pytest.mark.parametrize("text,delta", [
     ("500 kam kar do", -500), ("1000 ghata do", -1000), ("2000 ka discount", -2000),
     ("1500 off", -1500), ("2000 badha do", 2000), ("upar se 700", 700),
+    ("500 kam kar do, sorry 600", -600), ("500 badha do, nahi 600", 600),
+    ("500 kam kar do, sorry 600 kam kar do", -600), ("500 kam kar do, aur 600 kam kar do", -1100),
 ])
 def test_discount_and_extra(text, delta):
     r = parse(text, V2, KNOWN)
@@ -209,6 +232,19 @@ def test_item_with_amount_and_set_item_amount():
     assert {"op": "set_item_amount", "item": "Balcony ki wiring", "value": 3000} in r.patch_ops
 
 
+@pytest.mark.parametrize("text", [
+    "Suresh ji ke ghar balcony ki wiring 3000, 3 fan fitting",
+    "Suresh ji ke ghar balcony ki wiring, 3000 rupaye",
+    "Suresh ji ke ghar, balcony ki wiring hata do",
+    "Suresh ji se baat hui, pehle 15000 bola tha par ab total 18500",
+    "nahi, Suresh ji ke ghar wiring, total 9000",
+])
+def test_open_deal_of_another_client_does_not_count(text):
+    alone, beside = parse(text, None, KNOWN), parse(text, V2, KNOWN)
+    for part in ("intent", "slots", "item_ops", "patch_ops", "warnings"):
+        assert getattr(beside, part) == getattr(alone, part)
+
+
 def test_client_patterns():
     assert parse("client Suresh, painting 5000").slots["client_name"] == "Suresh"
     assert parse("naam Mohd Imran hai").slots["client_name"] == "Mohd Imran"
@@ -248,6 +284,25 @@ def test_devanagari_patch_and_digits():
     r = parse("टोटल १८,५०० होगा, एडवांस कल शाम तक", V2, KNOWN)
     assert r.slots["current_total"] == 18500
     assert r.slots["advance_due_by"]["display"] == "Sat, 28 Nov 2026, shaam"
+
+
+@pytest.mark.parametrize("text,name", [
+    ("रमेश शर्मा जी के घर वायरिंग 5000", "रमेश शर्मा जी"),
+    ("कल रमेश शर्मा के घर वायरिंग 5000", "रमेश शर्मा"),
+    ("रमेश शर्मा जी से बात हुई, वायरिंग 5000", "रमेश शर्मा जी"),
+    ("client रमेश शर्मा जी वायरिंग 5000", "रमेश शर्मा जी"),
+    ("क्लाइंट रमेश शर्मा के घर वायरिंग 5000", "रमेश शर्मा"),
+    ("client रमेश शर्मा, वायरिंग 5000", "रमेश शर्मा"),
+    ("नाम रमेश शर्मा है", "रमेश शर्मा"),
+    ("वायरिंग 5000, client रमेश शर्मा", "रमेश शर्मा"),
+    # A word that only stands in front of the name or behind it is not part of it.
+    ("हमारे रमेश जी के घर वायरिंग 5000", "रमेश जी"),
+    ("अरे सुनो रमेश जी के घर वायरिंग 5000", "रमेश जी"),
+    ("client रमेश छत की वायरिंग 5000", "रमेश"),
+    ("client रमेश छत का काम 5000", "रमेश"),
+])
+def test_full_names_in_devanagari(text, name):
+    assert parse(text).slots["client_name"] == name
 
 
 # ---------------------------------------------------------------------------

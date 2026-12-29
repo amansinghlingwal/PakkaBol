@@ -13,6 +13,8 @@ import unicodedata
 from functools import lru_cache
 from typing import Iterable, Optional, Sequence
 
+from .normalize import devanagari_to_roman, is_devanagari
+
 DEFAULT_THRESHOLD = 0.80
 # Only this much of a name or an item is compared. No real one is longer, and an endless one
 # would keep the server busy.
@@ -60,6 +62,15 @@ CONSONANT_CLASS: dict[str, str] = {
 }
 _NON_ALPHA = re.compile(r"[^a-z]")
 
+# Devanagari letters in the spelling that names usually have in Roman letters.
+_CONSONANTS: dict[str, str] = dict(zip(
+    "कखगघङचछजझञटठडढणतथदधनपफबभमयरलळवशषसह",
+    "k kh g gh n ch chh j jh n t th d dh n t th d dh n p f b bh m y r l l v sh sh s h".split()))
+_VOWELS: dict[str, str] = dict(zip("अआइईउऊऋऍएऐऑओऔ", "a a i i u u ri e e ai o o au".split()))
+# Behind a consonant a vowel is written as a sign, always 0x38 further on in Unicode.
+_VOWEL_SIGNS: dict[str, str] = {chr(ord(v) + 0x38): r for v, r in _VOWELS.items() if v != "अ"}
+_NUKTA, _VIRAMA, _NASALS = "\u093c", "\u094d", "\u0901\u0902"
+
 
 def _strip_accents(word: str) -> str:
     """Remove diacritics (e.g. 'ā' -> 'a')."""
@@ -80,10 +91,40 @@ def collapse_repeats(word: str) -> str:
     return "".join(out)
 
 
+def _spell_in_roman(word: str) -> str:
+    """Spell a Devanagari word the way it sounds: 'राजकुमार' -> 'rajkumar'.
+
+    A consonant without a vowel sign has an "a" behind it. It is silent at the end of a word, and
+    in "vowel, consonant, a, consonant, vowel".
+    """
+    word = unicodedata.normalize("NFD", word).replace("ज्ञ", "ग्य").replace("सिंह", "सिंघ")
+    parts: list[list] = []                      # [consonant, vowel, is the vowel an unwritten "a"]
+    for ch in word:
+        if ch in _CONSONANTS:
+            parts.append([_CONSONANTS[ch], "a", True])
+        elif ch in _VOWEL_SIGNS and parts:
+            parts[-1][1:] = [_VOWEL_SIGNS[ch], False]
+        elif ch == _VIRAMA and parts:
+            parts[-1][1:] = ["", False]
+        elif ch == _NUKTA and parts:
+            parts[-1][0] = {"d": "r", "dh": "rh"}.get(parts[-1][0], parts[-1][0])     # ड़, ढ़
+        elif ch in _NASALS:
+            parts.append(["n", "", False])
+        elif ch in _VOWELS or ch.isalpha():
+            parts.append(["", _VOWELS.get(ch, ch), False])
+    for k in range(len(parts) - 1, 0, -1):
+        if parts[k][2] and (k == len(parts) - 1
+                            or parts[k - 1][1] and parts[k + 1][0] and parts[k + 1][1]):
+            parts[k][1] = ""
+    return "".join(consonant + vowel for consonant, vowel, _ in parts)
+
+
 @lru_cache(CACHE_SIZE)
 def romanize(word: str) -> str:
     """Apply steps 1 to 3 (alias, collapse, digraphs, vowel classes) to one word."""
     w = word.strip().lower()
+    if is_devanagari(w):
+        w = _spell_in_roman(w)
     w = NAME_ALIASES.get(w, w)
     w = _strip_accents(w.replace("ś", "s").replace("ṣ", "s"))
     w = _NON_ALPHA.sub("", w)
@@ -170,20 +211,23 @@ def similarity(a: str, b: str) -> float:
 @lru_cache(CACHE_SIZE)
 def _similarity(a: str, b: str) -> float:
     ra, rb = romanize(a), romanize(b)
-    if not ra or not rb:
-        return 1.0 if ra == rb else 0.0
+    if not ra or not rb:                        # no letters it can read, such as Tamil ones
+        return 1.0 if a == b else 0.0
     key_part = 1.0 if indic_key(a) == indic_key(b) else 0.0
     edit_part = 1.0 - damerau_levenshtein(ra, rb) / max(len(ra), len(rb))
     return 0.5 * key_part + 0.5 * edit_part
 
 
 def _words(text: str) -> list[str]:
-    return [w for w in re.split(r"[\s,.\-_/]+", text[:MAX_CHARACTERS].lower()) if w]
+    text = text[:MAX_CHARACTERS]
+    if is_devanagari(text):
+        text = text[:MAX_CHARACTERS * 2 // 3]       # two letters take up to three in Roman
+    return [w for w in re.split(r"[\s,.\-_/]+", text.lower()) if w]
 
 
 def strip_honorifics(name: str) -> str:
     """Drop honorifics ('Ramesh ji' -> 'ramesh') for matching; display keeps the original."""
-    return " ".join(w for w in _words(name) if w not in HONORIFICS)
+    return " ".join(w for w in _words(name) if devanagari_to_roman(w) not in HONORIFICS)
 
 
 def token_set_similarity(a_tokens: Sequence[str], b_tokens: Sequence[str]) -> float:

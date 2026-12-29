@@ -38,14 +38,14 @@ def _split_indian(n: int) -> list[tuple[int, str]]:
 
 
 def to_hindi_words(n: int) -> str:
-    """Devanagari words for 0..99,99,99,999, e.g. 18500 -> 'अठारह हज़ार पाँच सौ'."""
-    if not 0 <= n <= 99_99_99_999:
+    """Devanagari words, e.g. 18500 -> 'अठारह हज़ार पाँच सौ'. 100 crore is 'एक सौ करोड़'."""
+    if n < 0:
         raise ValueError("amount out of range")
     if n == 0:
         return HI_0_99[0]
     words = []
     for value, scale in _split_indian(n):
-        words.append(HI_0_99[value])
+        words.append(HI_0_99[value] if value < 100 else to_hindi_words(value))
         if scale:
             words.append(_HI_SCALES[scale])
     return " ".join(words)
@@ -53,13 +53,13 @@ def to_hindi_words(n: int) -> str:
 
 def to_roman_words(n: int) -> str:
     """Roman Hinglish equivalent, e.g. 18500 -> 'atharah hazaar paanch sau'."""
-    if not 0 <= n <= 99_99_99_999:
+    if n < 0:
         raise ValueError("amount out of range")
     if n == 0:
         return ROMAN_0_99[0]
     words = []
     for value, scale in _split_indian(n):
-        words.append(ROMAN_0_99[value])
+        words.append(ROMAN_0_99[value] if value < 100 else to_roman_words(value))
         if scale:
             words.append(scale)
     return " ".join(words)

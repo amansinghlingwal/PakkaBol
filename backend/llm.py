@@ -28,7 +28,7 @@ from .models import CommitmentState
 from .security import RateLimiter, env_int
 from .parser import MAX_ITEMS, ParseResult
 from .parser.normalize import tokenize
-from .parser.numbers import find_amounts
+from .parser.numbers import MAX_AMOUNT, find_amounts
 
 log = logging.getLogger("pakkabol.llm")
 
@@ -142,7 +142,8 @@ def traceable_numbers(transcript: str, active_state: Optional[dict] = None) -> s
     Values already stored in the active deal also count, since they are known
     rather than invented.
     """
-    base = {span.value for span in find_amounts([t.text for t in tokenize(transcript)])}
+    base = {span.value for span in find_amounts([t.text for t in tokenize(transcript)])
+            if span.value <= MAX_AMOUNT}
     if active_state:
         base |= {active_state[k] for k in AMOUNT_SLOTS if active_state.get(k) is not None}
     allowed = set(base) | {0}

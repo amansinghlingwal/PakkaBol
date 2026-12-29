@@ -77,7 +77,7 @@ Each utterance goes through these steps:
 1. **Normalise.** Devanagari is mapped to Roman, and fillers are stripped.
 2. **Undo/redo check.** Exits early if the utterance is an undo or redo command.
 3. **Client name.** Found from patterns such as "X ji ke ghar" and phonetically matched against known
-   clients.
+   clients, whether they are written in Hindi or in Roman letters.
 4. **Dates, then amounts.** Each amount is assigned to a slot from keywords within ±3 tokens, and the
    last value wins on a self-correction.
 5. **Items.** Split on aur, bhi and commas, then sorted into add and remove triggers.
@@ -114,7 +114,7 @@ only. A public copy is protected against abuse that could cost money or leak dat
 | Spamming requests to run up a Gemini bill (when a key is set) | At most 20 LLM calls per client IP per hour and 300 per server per day (`LLM_CALLS_PER_IP_PER_HOUR`, `LLM_CALLS_PER_DAY`); past that the app quietly stays deterministic. The LLM runs only for incomplete new deals, never on every request. |
 | Flooding the server | Per-IP rate limits: 30 writes a minute and 1,000 a day, 120 reads a minute (429 with `Retry-After`). |
 | Huge requests | Request bodies over 16 KB are refused with 413, including chunked uploads; transcripts are capped at 2,000 characters. |
-| Texts written to keep the parser busy | A deal has at most 50 items. One text can name up to 20 for a full deal, more for a smaller one; past that the server answers 422. Only the first 100 characters of a name or an item are compared. The slowest text tried takes 0.4 seconds, or 0.9 on a device with 2,000 saved clients. |
+| Texts written to keep the parser busy | A deal has at most 50 items. One text can name up to 20 for a full deal, more for a smaller one; past that the server answers 422. Only the first 100 characters of a name or an item are compared, 66 in Hindi letters. The slowest text tried takes 0.8 seconds, or 2.3 on a device with 2,000 saved clients. |
 | Filling the disk | A cap on stored events (`MAX_EVENTS`, 200,000) and on deals per device (`MAX_DEALS_PER_DEVICE`, 2,000), returning 507. |
 | Reading other people's deals | Each browser gets a random 128-bit device id (`X-Device-Id`). Every deal route checks ownership and answers 404 for any other device's deal; deal ids are format-checked. |
 | Phone numbers in server logs | A client's number reaches the server only in a request body. Servers write every URL to their logs, so no route takes it from the URL. |
@@ -133,7 +133,9 @@ clearing the browser's storage starts a fresh, empty history.
 - **Devanagari coverage is lexicon-based.** Number words 0 to 100, scale and fraction words, weekdays,
   slot keywords and about 60 common item words are mapped to Roman. Any other Devanagari word passes
   through unchanged and simply won't match a keyword. Client names spoken in Devanagari are kept as
-  spoken ("रमेश जी").
+  spoken ("रमेश जी") and compared by their sound, so "Ramesh ji" is the same client.
+- **A client's name has at most two words.** "Anil Kumar Sharma ji" is saved as "Kumar Sharma ji".
+  Typed without capital letters only the last word counts: "ramesh sharma ji" becomes "Sharma ji".
 - **The mic needs a network in Chrome.** Chrome's `SpeechRecognition` sends audio to Google's servers,
   and the mic needs a secure context (`localhost` qualifies). Offline, use OS keyboard dictation, Wispr
   Flow, typing or the demo chips. These all go through the same textarea, so the full flow works with
@@ -176,6 +178,11 @@ The spec left these open, or this build interprets it as follows:
   "ka order", "ka function", "ki party"), the word before must have an honorific or be in
   Devanagari. This stops "chhat ka kaam" (roof work) and "Ghay ka kaam" (a mishearing of "ghar")
   from becoming clients. Strong nouns (ghar, dukaan, shop, office, shaadi…) still work.
+- **Names and items in Devanagari are spelled out in Roman before they are compared.** "राजकुमार" is
+  read as "rajkumar", without the "a" that nobody says. If two clients sound the same, the one whose
+  deal is open wins, then the one spelled the same way.
+- **Two Devanagari words before "जी के घर" are a first name and a surname.** There are no capital
+  letters to go by, so a short list keeps out words like "हमारे" and "अरे".
 - **A name + honorific opening a clause is a client,** even without "ke ghar": "Ramesh Ji ghar ka
   kaam…". This applies only at the start of the utterance or right after a comma, so "kaam karna hai
   Ramesh ji" or "theek hai ji" don't invent clients.
@@ -188,6 +195,10 @@ The spec left these open, or this build interprets it as follows:
 - **A lone amount is not dropped.** One amount with no keyword goes to the only new item that has no
   price ("laptop sahi karna, 2000 rupaye"). With no item at all, it becomes the total. "15,000 mein"
   and "denge" also set the total.
+- **A corrected price doesn't have to name its item again.** "wiring 5000, sorry 6000" makes the wiring
+  ₹6,000. Discounts and extras work the same way.
+- **The largest amount is ₹99,99,99,999.** Anything above is a phone number or a mishearing. It is left
+  out, and the card says so.
 - **Dates are found before amounts,** so "5 december" never turns into ₹5. Trace lines still follow
   the spec's step order.
 - **Some date phrases need extra context.** A bare "3 din" is a duration. "3 din mein" or "3 din baad"
@@ -196,7 +207,8 @@ The spec left these open, or this build interprets it as follows:
 - **Dates display without zero-padding:** "Sat, 5 Dec 2026".
 - **"naam X hai" and "client X" rename the active deal** (`set_client`). Only "X ke ghar" or
   "X se baat" identify which deal is meant. With an active deal, naming a different known client
-  switches to that deal. With no active deal, T1 always creates a new one.
+  switches to that deal, and naming a new one starts a deal that takes nothing from the open one. With
+  no active deal, T1 always creates a new one.
 - **A spoken previous total plus a new total, with no item,** is a scope change: T2's "new total
   with a scope word".
 - **Removing an item is a scope change** (5.7 step 4 comes before patch). It is still listed in

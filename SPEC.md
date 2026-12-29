@@ -207,6 +207,8 @@ Algorithm: left-to-right accumulator over tokens. Maintain `total` and `current`
 
 **Money vs quantity:** a bare integer below 100 with no currency marker, no scale word and no slot keyword within 3 tokens is a **quantity** (`3 fan`), not money. A number is money if it has `₹/rs/rupaye`, a scale word, a comma-grouped value, 3 or more digits, or a slot keyword within ±3 tokens.
 
+**Largest amount:** 99,99,99,999. A larger number is left out with the warning `AMOUNT_TOO_LARGE`.
+
 ### 5.3 `dates.py` — relative Indian dates
 
 `today` is a timezone-aware `datetime` in a **fixed `+05:30` offset** (`timezone(timedelta(hours=5, minutes=30))`). Do not depend on `zoneinfo`/tzdata. The API accepts an optional `today` ISO string from the client or tests, and otherwise uses the current IST time.
@@ -222,7 +224,7 @@ Must pass, with `today = Fri 2026-11-27`: `kal sham → 2026-11-28 18:00`; `pars
 
 ### 5.4 `phonetic.py` — Indic Soundex and fuzzy matching
 
-Implement `indic_key(word) -> str` as an Indic-aware phonetic key, applied to Roman text after lowercasing:
+Implement `indic_key(word) -> str` as an Indic-aware phonetic key, applied to Roman text after lowercasing. Devanagari is first spelled the way it sounds (`राजकुमार→rajkumar`), so a spoken name matches a typed one:
 1. Collapse repeated letters (`rameshh→ramesh`, `guptaa→gupta`).
 2. Normalise aspirates and digraphs: `bh→b`, `dh→d`, `gh→g`, `kh→k`, `th→t`, `ph→p`, `chh→c`, `ch→c`, `sh/ś/ṣ→s`, `ck→k`, `q→k`, `z→j`, `w→v`, `y` between vowels kept as `y`.
 3. Vowel classes: `ee/ii/i/y(final)→i`, `oo/uu/u→u`, `aa/a→a`, `ai/ae/e→e`, `au/ao/o→o`.
@@ -231,7 +233,7 @@ Implement `indic_key(word) -> str` as an Indic-aware phonetic key, applied to Ro
 
 Provide `damerau_levenshtein(a, b)` and `similarity(a, b) -> float` (0 to 1) combining 0.5 × exact-key match + 0.5 × (1 − normalised edit distance on the Roman strings after step 1 to 3). Expose `best_match(name, candidates, threshold=0.80)`.
 
-Must-match pairs (in `test_phonetic.py`): `Ramesh / Rameshh / Ramesh jee`, `Sharma / Sarma / Sharmaa`, `Suresh / Sureshh`, `Mohd / Mohammad / Muhammad / Mohammed`, `Kumar / Kumaar`, `Singh / Sing`, `Venkat / Wenkat`, `Khan / Kaan`. Must **not** match: `Ramesh / Rakesh`, `Suresh / Mahesh`, `Sharma / Verma`.
+Must-match pairs (in `test_phonetic.py`): `Ramesh / Rameshh / Ramesh jee`, `Sharma / Sarma / Sharmaa`, `Suresh / Sureshh`, `Mohd / Mohammad / Muhammad / Mohammed`, `Kumar / Kumaar`, `Singh / Sing`, `Venkat / Wenkat`, `Khan / Kaan`, `रमेश / Ramesh`, `राजकुमार / Rajkumar`. Must **not** match: `Ramesh / Rakesh`, `Suresh / Mahesh`, `Sharma / Verma`, `रमेश / सुरेश`.
 
 The same function matches work items (`balcony wiring` ≈ `balkani wiring`) via per-token similarity averaged over the longer item's tokens.
 
@@ -255,14 +257,14 @@ Keyword tables, all lists of Roman + Devanagari-normalised forms:
 
 Run the steps in this order. Each step appends to `trace`.
 1. Normalise (5.1). Detect an **undo/redo** early exit.
-2. **Client name:** apply the name-context patterns. Keep the surface form with honorific (`"Ramesh ji"`) for display, and use the stripped form for matching. If the active deal has a client and none is spoken, use the active deal's.
+2. **Client name:** apply the name-context patterns. Keep the surface form with honorific (`"Ramesh ji"`) for display, and use the stripped form for matching. If the active deal has a client and none is spoken, use the active deal's. Of known clients that sound the same, take the active deal's, then the one spelled the same way.
 3. **Amount extraction** (5.2). For each money span, assign a **slot** by scanning ±3 tokens:
    - `TOTAL_KW` → `current_total`.
    - `ADVANCE_KW` → `advance_due`.
    - A span followed within 2 tokens by `bola tha/kaha tha/tha/thi`, or preceded by `pehle`, is **not** an advance. It is `previous_total` (the `pehle` ambiguity rule: "advance" means the keyword `advance`, never the word `pehle` alone).
    - `extra/aur/upar se/zyada` or adjacent to an item phrase via `ka/ke/ki/mein` → that item's `delta`/amount.
    - Unassigned money with no other candidate and a `kar do/rakho` setter → `current_total`.
-4. **Self-correction inside one utterance.** If a `CORRECTION_KW` token sits between two spans for the same slot, or `REVISION_KW` splits the utterance, the **last** value wins for that slot. Example: `"total 15,000... nahi 16,000"` → 16,000. `"pehle 15,000 bola tha par ab ... total 18,500"` is **not** a correction: the span before `par ab` flagged with a baseline marker is `previous_total`, and the one after is `current_total`.
+4. **Self-correction inside one utterance.** If a `CORRECTION_KW` token sits between two spans for the same slot, or `REVISION_KW` splits the utterance, the **last** value wins for that slot. Example: `"total 15,000... nahi 16,000"` → 16,000. `"pehle 15,000 bola tha par ab ... total 18,500"` is **not** a correction: the span before `par ab` flagged with a baseline marker is `previous_total`, and the one after is `current_total`. A price keeps its item: `"wiring 5000, sorry 6000"` → wiring 6,000.
 5. **Dates** (5.3). Classify each date span by nearest keyword within ±4 tokens: `ADVANCE_KW` → `advance_due_by`; `deadline/tak/khatam/complete/deliver/dena/ready` with a work verb or noun → `deadline`; a lone date with no advance keyword → `deadline`.
 6. **Items.** Split the remaining text on `aur`, `and`, `,`, `+`, `plus`, `saath mein`, `bhi`. Keep chunks containing a `TRADE_NOUN`. Strip amounts, dates, client phrases and trigger words. Convert a leading number word to a digit (`teen fan fitting → "3 fan fitting"`) and title-case the first letter. A chunk with an `ADD_KW` trigger becomes an `added` op. A chunk with `REMOVE_KW` becomes a `removed` op. In `new_deal`, all chunks are items.
 7. Compute warnings (I1 to I5 are checked later in `transitions.py`).
@@ -272,7 +274,7 @@ Run the steps in this order. Each step appends to `trace`.
 Evaluate in this exact order, first match wins:
 1. `UNDO_KW` at the start of the utterance or alone → `undo`. `REDO_KW` → `redo`.
 2. No active deal → `new_deal`.
-3. A client name is present and `best_match(...)` against all known clients scores below 0.80 → `new_deal`.
+3. A client name is present and `best_match(...)` against all known clients scores below 0.80 → `new_deal`. The text is then read as if no deal was active.
 4. The utterance contains item ops (add/remove triggers or new `TRADE_NOUN` chunks) → `scope_change`.
 5. Otherwise, if it matches the patch grammar (5.8) → `patch`.
 6. Otherwise → `no_change`.
@@ -361,7 +363,7 @@ Errors: `422` with `{ "error": { "code": "EMPTY_TRANSCRIPT", "message_hi": "..."
 - `GET /api/deals/{deal_id}/readback` returns `{lang, tts_text, display_text}`.
 
 ### Rendering rules (`render.py`)
-- **Hindi number words:** implement `to_hindi_words(n)` for 0 to 99,99,99,999 (hazaar, lakh, crore) in **Devanagari** with a full 0 to 99 Devanagari table. `18500 → "अठारह हज़ार पाँच सौ"`. Provide the Roman equivalent for `display_text`.
+- **Hindi number words:** implement `to_hindi_words(n)` for 0 and up (hazaar, lakh, crore; 100 crore is "एक सौ करोड़") in **Devanagari** with a full 0 to 99 Devanagari table. `18500 → "अठारह हज़ार पाँच सौ"`. Provide the Roman equivalent for `display_text`.
 - **Readback** (about 10 seconds, at most ~35 Hindi words): `"<client>, kaam: <items joined with 'aur'>. Kul <total words> rupaye. Advance <advance words> rupaye, <advance date phrase>. Deadline <date or 'abhi tay nahi hai'>. Kya yeh sahi hai?"`. Drop removed items from the spoken list (mention them as "<item> hata diya gaya"). `tts_text` is Devanagari for `hi-IN` voices. `display_text` is Roman.
 - **WhatsApp receipt** (`receipt_text`), bilingual, using WhatsApp markup (`*bold*`, `~strike~`):
 ```

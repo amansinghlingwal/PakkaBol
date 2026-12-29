@@ -239,6 +239,63 @@ def test_known_client_switches_deal(client):
     assert r["deal_id"] == d1 and r["state"]["current_total"] == 16000
 
 
+def totals(client):
+    return {d["client_name"]: d["current_total"] for d in client.get("/api/deals").json()}
+
+
+@pytest.mark.parametrize("surname", ["", " शर्मा"])
+def test_clients_in_hindi_letters_are_told_apart(client, surname):
+    ramesh = post(client, f"रमेश{surname} जी के घर वायरिंग, टोटल 15000")["deal_id"]
+    suresh = post(client, f"सुरेश{surname} जी के घर पेंटिंग, टोटल 9000", ramesh)
+    assert suresh["intent"] == "new_deal"
+    assert totals(client) == {f"रमेश{surname} जी": 15000, f"सुरेश{surname} जी": 9000}
+    r = post(client, f"रमेश{surname} भाई के घर का काम, टोटल 16000 कर दो", suresh["deal_id"])
+    assert r["deal_id"] == ramesh
+    assert totals(client) == {f"रमेश{surname} जी": 16000, f"सुरेश{surname} जी": 9000}
+
+
+@pytest.mark.parametrize("name", ["Suresh ji ke ghar", "सुरेश जी के घर"])
+def test_new_client_with_the_same_work_as_the_open_deal(client, name):
+    ramesh = post(client, "Ramesh ji ke ghar wiring 5000, tile 3000")["deal_id"]
+    state = post(client, f"{name} wiring 4000, tile 2000", ramesh)["state"]
+    assert [(i["item"], i["delta_amount"]) for i in state["work_items"]] == [
+        ("Wiring", 4000), ("Tile", 2000)]
+    assert state["current_total"] == 6000
+
+
+def test_items_in_hindi_letters_are_told_apart(client):
+    r = post(client, "रमेश जी के घर छत की वायरिंग 3000 और गैराज की वायरिंग 4000")
+    r = post(client, "गैराज की वायरिंग हटा दो", r["deal_id"])
+    assert {i["item"]: i["status"] for i in r["state"]["work_items"]} == {
+        "छत ki wiring": "unchanged", "गैराज ki wiring": "removed"}
+    assert r["state"]["current_total"] == 3000
+
+
+def test_client_typed_in_roman_and_spoken_in_hindi_is_one_client(client):
+    deal = post(client, preset(0))["deal_id"]
+    r = post(client, "रमेश जी के घर का काम, टोटल 16000 कर दो", deal)
+    assert r["deal_id"] == deal and totals(client) == {"Ramesh ji": 16000}
+
+
+def test_two_deals_with_the_same_client_in_two_scripts(client):
+    typed = post(client, "Ramesh ji ke ghar wiring, total 15000")["deal_id"]
+    spoken = post(client, "रमेश जी के घर पेंटिंग, टोटल 9000")["deal_id"]
+    other = post(client, "Suresh ji ke ghar tile, total 5000")["deal_id"]
+    # The open deal keeps its client, whatever the honorific or the script.
+    for open_deal in (typed, spoken):
+        for name in ("Ramesh bhai ke ghar", "रमेश भाई के घर"):
+            assert post(client, f"{name}, advance 500", open_deal)["deal_id"] == open_deal
+    # From another deal, the exact spelling decides.
+    assert post(client, "Ramesh ji ke ghar, advance 600", other)["deal_id"] == typed
+    assert post(client, "रमेश जी के घर, advance 600", other)["deal_id"] == spoken
+
+
+def test_with_two_deals_of_one_client_the_open_one_is_meant(client):
+    deals = [post(client, f"Ramesh ji ke ghar {work}")["deal_id"] for work in ("wiring", "tile")]
+    for deal in deals:
+        assert post(client, "Ramesh ji ke ghar, advance 500", deal)["deal_id"] == deal
+
+
 def test_known_client_without_active_deal_starts_new_deal(client):
     d1 = post(client, preset(0))["deal_id"]
     r = post(client, preset(0))
@@ -263,10 +320,36 @@ def test_store_falls_back_when_path_unwritable(tmp_path, monkeypatch):
     (118500, "एक लाख अठारह हज़ार पाँच सौ", "ek lakh atharah hazaar paanch sau"),
     (999999999, "निन्यानवे करोड़ निन्यानवे लाख निन्यानवे हज़ार नौ सौ निन्यानवे",
      "ninyanve crore ninyanve lakh ninyanve hazaar nau sau ninyanve"),
+    (1_200_000_000, "एक सौ बीस करोड़", "ek sau bees crore"),
 ])
 def test_hindi_number_words(n, hi, ro):
     assert to_hindi_words(n) == hi
     assert to_roman_words(n) == ro
+
+
+@pytest.mark.parametrize("number", ["100 crore", "9876543210", "9" * 29, "9" * 1900])
+def test_number_too_large_for_an_amount_is_left_out(client, number):
+    r = post(client, f"wiring, total {number}")
+    assert r["state"]["current_total"] is None
+    assert [w["code"] for w in r["warnings"]] == ["AMOUNT_TOO_LARGE"]
+    assert all("₹99,99,99,999" in r["warnings"][0][key] for key in ("message_hi", "message_en"))
+    assert client.get(f"/api/deals/{r['deal_id']}").json()["state"] == r["state"]
+    assert totals(client) == {"": None}
+
+
+def test_phone_number_does_not_change_a_deal(client):
+    r = post(client, "Ramesh ji ke ghar wiring 5000, number 9876543210")
+    assert r["state"]["work_items"] == [{"item": "Wiring", "status": "added", "delta_amount": 5000}]
+    assert r["state"]["current_total"] == 5000
+    again = post(client, "9876543210", r["deal_id"])
+    assert again["intent"] == "no_change" and again["state"] == r["state"]
+
+
+def test_total_that_adds_up_to_more_than_the_largest_amount(client):
+    r = post(client, "wiring 60 crore aur painting 60 crore")
+    assert r["state"]["current_total"] == 1_200_000_000 and r["warnings"] == []
+    assert "कुल एक सौ बीस करोड़ रुपये" in r["readback"]["tts_text"]
+    assert client.get(f"/api/deals/{r['deal_id']}").status_code == 200
 
 
 def test_readback_word_budget():

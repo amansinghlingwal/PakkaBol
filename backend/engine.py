@@ -12,6 +12,7 @@ from . import llm, render, transitions
 from .security import env_int, valid_deal_id
 from .parser import MAX_ITEMS, ParseResult, TooManyItems, parse_utterance
 from .parser.dates import parse_today
+from .parser.numbers import MAX_AMOUNT
 from .store import Event, Store, ref_for
 
 WARNING_TEXT: dict[str, tuple[str, str]] = {
@@ -25,6 +26,8 @@ WARNING_TEXT: dict[str, tuple[str, str]] = {
                            "The total changed but it is unclear which item it belongs to."),
     "ADVANCE_EXCEEDS_TOTAL": ("एडवांस कुल रकम से ज़्यादा है।",
                               "The advance is larger than the total."),
+    "AMOUNT_TOO_LARGE": (f"{render.format_inr(MAX_AMOUNT)} से बड़ी संख्या छोड़ दी गई।",
+                         f"A number above {render.format_inr(MAX_AMOUNT)} was left out."),
     "ITEM_NOT_FOUND": ("यह काम सूची में नहीं मिला।", "That item was not found in the list."),
     "NOTHING_TO_UNDO": ("वापस करने को कुछ नहीं है।", "Nothing to undo."),
     "NOTHING_TO_REDO": ("दोबारा लगाने को कुछ नहीं है।", "Nothing to redo."),
@@ -142,7 +145,8 @@ class Engine:
         # With no active deal, T1 applies and a new deal is created.
         match = p.slots.get("client_match")
         if (deal_id and p.slots.get("client_source") == "spoken" and match in clients
-                and clients[match] != deal_id and p.intent not in ("undo", "redo")):
+                and clients[match] != deal_id and match != (active or {}).get("client_name")
+                and p.intent not in ("undo", "redo")):
             deal_id = clients[match]
             current = self.store.current(deal_id)
             p.trace.append(f"engine: switched to deal {deal_id} for '{match}'")

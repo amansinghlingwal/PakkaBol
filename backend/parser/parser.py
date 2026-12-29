@@ -55,6 +55,7 @@ class _Money:
     value: int
     chunk: int = -1
     slot: Optional[str] = None
+    item: Optional[_Item] = None       # the item it is the price of
 
 
 @dataclass
@@ -124,6 +125,20 @@ def _is_name(tok: str) -> bool:
     return (tok.isascii() and tok.isalpha()) or is_devanagari(tok)
 
 
+def _is_full_name(first: Token, second: Token) -> bool:
+    """First name and surname: both with a capital letter, or in Devanagari, which has none."""
+    if is_devanagari(first.text) and is_devanagari(second.text):
+        return first.text not in lx.NOT_FIRST_NAMES
+    return first.surface[:1].isupper() and second.surface[:1].isupper()
+
+
+def _name_ends(texts: Sequence[str], j: int) -> bool:
+    """Whether a name can end in front of texts[j]: at 'ji', 'hai', 'ke ghar', a comma or the end."""
+    return (j == len(texts) or texts[j] in lx.HONORIFIC_WORDS or texts[j] in ("hai", ",")
+            or texts[j] in POSSESSIVES and j + 1 < len(texts)
+            and texts[j + 1] in lx.NAME_CONTEXT_SET and texts[j + 1] not in WEAK_CONTEXT)
+
+
 def _display(tok: Token) -> str:
     s = tok.surface
     return s[:1].upper() + s[1:].lower() if s.isascii() else s
@@ -140,7 +155,9 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
     for i in range(n):
         if texts[i] in ("client", "naam") and i + 1 < n and _is_name(texts[i + 1]):
             start, j = i + 1, i + 2
-            if j < n and _is_name(texts[j]) and tokens[j].surface[:1].isupper():
+            if j < n and _is_name(texts[j]) and (
+                    tokens[j].surface[:1].isupper()
+                    or is_devanagari(texts[j]) and _name_ends(texts, j + 1)):
                 j += 1
             name_end = j
             if j < n and texts[j] in lx.HONORIFIC_WORDS:
@@ -170,8 +187,7 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
             return _client_record(tokens, i, i + 1, j, "honorific", span_start=i)
         if pattern:
             start = i
-            if (i > 0 and _is_name(texts[i - 1]) and tokens[i - 1].surface[:1].isupper()
-                    and tokens[i].surface[:1].isupper()):
+            if i > 0 and _is_name(texts[i - 1]) and _is_full_name(tokens[i - 1], tokens[i]):
                 start = i - 1
             return _client_record(tokens, start, i + 1, j + 2, pattern, span_start=start)
     return None
@@ -229,13 +245,17 @@ def _find_dates(w: _Work, today: datetime, trace: list[str]) -> list[dates.DateM
     return found
 
 
-def _find_money(w: _Work, trace: list[str]) -> list[_Money]:
+def _find_money(w: _Work, warnings: list[str], trace: list[str]) -> list[_Money]:
     masked = [DATE_PH if lab == "date" else t for t, lab in zip(w.toks, w.labels)]
     money: list[_Money] = []
     for span in numbers.find_amounts(masked):
         if numbers.is_money(span, masked, MONEY_CONTEXT):
             label = "amount"
-            money.append(_Money(span.start, span.end, span.value))
+            if span.value <= numbers.MAX_AMOUNT:
+                money.append(_Money(span.start, span.end, span.value))
+            else:
+                warnings.append("AMOUNT_TOO_LARGE")
+                trace.append(f"number above {numbers.MAX_AMOUNT} -> left out")
         else:
             label = "qty"
             trace.append(f"number {span.value} -> quantity")
@@ -407,6 +427,11 @@ def _baseline_after(after_tokens: Sequence[str]) -> Optional[str]:
     return None
 
 
+def _correction_between(w: _Work, old: _Money, new: _Money) -> Optional[str]:
+    """The word between two amounts that takes the first one back ('nahi', 'sorry'), if any."""
+    return next((t for t in w.toks[old.end:new.start] if t in lx.CORRECTION_WORDS), None)
+
+
 def _assign_slot(w: _Work, m: _Money, prev: Optional[_Money],
                  item_chunks: set[int]) -> tuple[str, str]:
     """Return (slot, reason) for one money span."""
@@ -438,8 +463,7 @@ def _assign_slot(w: _Work, m: _Money, prev: Optional[_Money],
     if setter:
         return "current_total", f"setter: {setter[2]}"
     if prev is not None and prev.slot:
-        between = w.toks[prev.end:m.start]
-        corr = next((t for t in between if t in lx.CORRECTION_WORDS), None)
+        corr = _correction_between(w, prev, m)
         if corr:
             return prev.slot, f"correction after '{corr}'"
     return "unassigned", "no keyword"
@@ -527,12 +551,20 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
         slots.update(client_name=client["display"], client_source="spoken",
                      client_pattern=client["pattern"])
         trace.append(f"client: '{client['display']}' (pattern: {client['pattern']})")
+        # Of clients that sound the same, prefer the open deal's, then the one spelled this way.
+        active_name = active_state.get("client_name") if active_state else None
+        known.sort(key=lambda name: (name != active_name, name != client["display"]))
         match = phonetic.best_match(client["display"], known, threshold=0.0) if known else None
         if match:
             slots["client_score"] = round(match[1], 2)
             if match[1] >= phonetic.DEFAULT_THRESHOLD:
                 slots["client_match"] = match[0]
             trace.append(f"client: '{client['display']}' vs '{match[0]}' ({match[1]:.2f})")
+        if (active_state and slots["client_match"] is None
+                and client["pattern"] not in ("client", "naam")):
+            # The open deal is another client's: its items and total have nothing to do with this.
+            active_state = None
+            trace.append("client: not among known deals, so the open deal does not count")
     elif active_state and active_state.get("client_name"):
         slots.update(client_name=active_state["client_name"], client_source="active",
                      client_match=active_state["client_name"])
@@ -546,7 +578,7 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
 
     # Steps 3-5: dates first (so their numbers are not read as money), then amounts.
     found_dates = _find_dates(w, today, trace)
-    money = _find_money(w, trace)
+    money = _find_money(w, res.warnings, trace)
     chunks = _split_chunks(w)
     for m in money:
         m.chunk = w.chunk_of[m.start]
@@ -558,20 +590,28 @@ def parse_utterance(text: str, today: Optional[datetime] = None,
     for m in money:
         m.slot, why = _assign_slot(w, m, prev, item_chunks)
         trace.append(f"amount {m.value} -> {m.slot} ({why})")
+        corrects = prev is not None and prev.slot == m.slot and _correction_between(w, prev, m)
         if m.slot in ("current_total", "previous_total", "advance_due"):
             if m.slot in holders:
                 trace.append(f"{m.slot}: {holders[m.slot].value} -> {m.value} "
                              f"({_override_reason(w, holders[m.slot], m)})")
             holders[m.slot] = m
             slots[m.slot] = m.value
-        elif m.slot == "discount":
-            slots["total_adjust"] -= m.value
-        elif m.slot == "extra":
-            slots["total_adjust"] += m.value
+        elif m.slot in ("discount", "extra"):
+            change = m.value - (prev.value if corrects else 0)
+            slots["total_adjust"] += change if m.slot == "extra" else -change
         elif m.slot == "item":
-            owner = min((it for it in items if m.chunk in it.chunks and it.trigger != "remove"),
-                        key=lambda it: abs(it.start - m.start))
-            owner.amount = m.value
+            near = [it for it in items if m.chunk in it.chunks and it.trigger != "remove"]
+            # With no item near, it corrects the price before ("wiring 5000, sorry 6000").
+            m.item = min(near, key=lambda it: abs(it.start - m.start)) if near else prev.item
+            if corrects and m.item is not prev.item and m.item.text == prev.item.text:
+                # "wiring 5000, sorry wiring 6000" is one item, not two.
+                items.remove(m.item)
+                prev.item.chunks |= m.item.chunks
+                m.item = prev.item
+            m.item.amount = m.value
+        elif corrects:
+            prev.slot = None                   # only the new amount is left to find a place for
         prev = m
 
     _place_lone_amount(money, items, slots, active_state, trace)
@@ -676,9 +716,6 @@ def _decide_intent(res: ParseResult, w: _Work, active_state: Optional[dict],
         return "no_change"
     if active_state is None:
         trace.append("intent: new_deal (no active deal)")
-        return "new_deal"
-    if client and client["pattern"] not in ("client", "naam") and s["client_match"] is None:
-        trace.append("intent: new_deal (client not among known deals)")
         return "new_deal"
     first = next((t for t in w.toks if t not in (",", CLIENT_PH)), "")
     value_ops = [o for o in res.patch_ops if o["op"] != "remove_item"]
