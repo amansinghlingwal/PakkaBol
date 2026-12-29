@@ -263,6 +263,64 @@ def test_work_for_das_leaves_the_open_deal_alone(client):
 
 
 @pytest.mark.parametrize("text,total", [
+    ("छत का काम टोटल 9000", 9000), ("छत के काम का टोटल 9000", 9000), ("बिजली का काम, टोटल 25000", 25000),
+    ("छत का काम भी जोड़ दो 3000", 23000), ("छत का काम भी जोड़ दो, 3000", 23000), ("छत का काम 3000", 23000),
+    ("3000 का छत का काम भी जोड़ दो", 23000), ("छत का काम 3000 एक्स्ट्रा", 23000),
+    ("chhat ka kaam bhi jod do 3000", 23000), ("deewar todne ka kaam bhi jod do 3000", 23000),
+    ("welding ka kaam bhi jod do 3000", 23000), ("किचन का काम भी जोड़ दो 3000", 23000),
+    ("दीवार तोड़ने का काम भी है, 3000", 23000), ("नीचे का काम भी जोड़ दो 3000", 23000),
+    ("छत का काम, एडवांस 2000", 20000), ("छत का काम हटा दो", 20000), ("आप का काम टोटल 9000", 9000),
+])
+def test_roof_work_goes_into_the_open_deal(client, text, total):
+    suresh = post(client, "Suresh ji ke ghar wiring, total 20000")["deal_id"]
+    assert post(client, text, suresh)["deal_id"] == suresh
+    assert totals(client) == {"Suresh ji": total}
+
+
+@pytest.mark.parametrize("text,name", [
+    ("रमेश की छत का काम टोटल 9000", "रमेश"), ("रमेश का छत का काम 9000", "रमेश"),
+    ("रमेश का काम टोटल 9000", "रमेश"), ("कल रमेश जी की छत का काम टोटल 9000", "रमेश जी"),
+])
+def test_work_for_ramesh_leaves_the_open_deal_alone(client, text, name):
+    suresh = post(client, "Suresh ji ke ghar wiring, total 20000")["deal_id"]
+    assert post(client, text, suresh)["intent"] == "new_deal"
+    assert totals(client) == {"Suresh ji": 20000, name: 9000}
+
+
+def test_roof_work_can_be_changed_and_taken_away_again(client):
+    deal = post(client, "Suresh ji ke ghar wiring, total 20000")["deal_id"]
+    post(client, "छत का काम 3000", deal)
+    r = post(client, "गद्दे का काम 1000", deal)
+    assert [it["item"] for it in r["state"]["work_items"]] == ["Wiring", "छत का काम", "गद्दे का काम"]
+    assert r["state"]["current_total"] == 24000
+    r = post(client, "गेट का काम 2000", deal)               # a gate sounds a bit like a mattress
+    assert [it["item"] for it in r["state"]["work_items"]] == ["Wiring", "छत का काम", "गद्दे का काम", "गेट का काम"]
+    r = post(client, "chhat ka kaam hata do", deal)         # said in Hindi, taken away in Roman
+    assert r["state"]["current_total"] == 23000
+    assert {it["item"]: it["status"] for it in r["state"]["work_items"]}["छत का काम"] == "removed"
+
+
+def test_a_tap_is_no_drain(client):
+    deal = post(client, "Suresh ji ke ghar wiring, total 20000")["deal_id"]
+    post(client, "नल का काम 3000", deal)
+    r = post(client, "नाली का काम 2000", deal)
+    assert [it["item"] for it in r["state"]["work_items"]] == ["Wiring", "नल का काम", "नाली का काम"]
+    assert r["state"]["current_total"] == 25000
+
+
+def test_the_polish_goes_and_the_tiles_stay(client):
+    deal = post(client, "Ramesh ji ke ghar tile fitting 5000, tile polish 3000")["deal_id"]
+    r = post(client, "tile polish hata do", deal)
+    assert [it["item"] for it in r["state"]["work_items"] if it["status"] == "removed"] == ["Tile polish"]
+
+
+def test_balcony_work_still_means_the_balcony_wiring(client):
+    deal = post(client, "Ramesh ji ke ghar painting 5000, balcony ki wiring 3000")["deal_id"]
+    r = post(client, "balcony ka kaam hata do", deal)
+    assert {it["item"]: it["status"] for it in r["state"]["work_items"]}["Balcony ki wiring"] == "removed"
+
+
+@pytest.mark.parametrize("text,total", [
     ("client Anil, wiring 5000", 5000), ("client Anil ne bola total 18000 kar do", 18000),
     ("naam Anil hai, total 5000", 5000), ("client Anil, wiring", None),
     ("client Anil ne mana kiya", None), ("client: Anil, wiring 5000", 5000),
@@ -278,7 +336,7 @@ def test_work_for_another_client_leaves_the_open_deal_alone(client, text, total)
     ("client Anil", 20000), ("client ka naam Anil hai", 20000), ("इसका client Anil कर दो", 20000),
     ("client Anil hai, Suresh ji nahi", 20000), ("haan bhai, client Anil hai", 20000),
     ("client ka sahi naam Anil hai", 20000), ("client Anil hona chahiye tha", 20000),
-    ("nahi, client Anil hai, total 18000", 18000),
+    ("nahi, client Anil hai, total 18000", 18000), ("nahi, client Anil hai yahan, total 18000", 18000),
 ])
 def test_client_of_the_open_deal_can_be_corrected(client, text, total):
     deal = post(client, "Suresh ji ke ghar wiring, total 20000")["deal_id"]

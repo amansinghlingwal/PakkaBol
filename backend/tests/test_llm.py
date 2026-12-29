@@ -91,7 +91,7 @@ def test_fills_empty_slots_when_guard_passes(keyed):
 
 
 def test_rejects_untraceable_amount(keyed):
-    text = "Gupta ji ka chhat ka kaam, total 9000"
+    text = "Gupta ji ka chhat ka waterproof kaam, total 9000"
     keyed(candidate(client_name="Gupta ji", current_total=9500))
     out = llm.enhance(text, parse(text))
     assert "llm: candidate rejected (untraceable amount 9500)" in out.trace
@@ -127,7 +127,7 @@ def test_rejects_schema_violations(keyed, bad):
 
 
 def test_rejects_too_many_items(keyed):
-    text = "chhat ka kaam, total 9000"
+    text = "chhat ka waterproof kaam, total 9000"
     keyed(candidate(work_items=[{"item": f"kaam {n}", "status": "added", "delta_amount": 0}
                                 for n in range(51)]))
     out = llm.enhance(text, parse(text))

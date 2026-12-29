@@ -131,9 +131,11 @@ clearing the browser's storage starts a fresh, empty history.
 ## Known limits
 
 - **Devanagari coverage is lexicon-based.** Number words 0 to 100, scale and fraction words, weekdays,
-  slot keywords and about 60 common item words are mapped to Roman. Any other Devanagari word passes
-  through unchanged and simply won't match a keyword. Client names spoken in Devanagari are kept as
-  spoken ("रमेश जी") and compared by their sound, so "Ramesh ji" is the same client.
+  slot keywords and about 60 common item words are mapped to Roman, in either spelling ("पेंटिंग" and
+  "पेन्टिंग"). Almost 700 more job words are known in front of "का काम" ("छत का काम", roof work). Any
+  other Devanagari word passes through unchanged and simply won't match a keyword; in front of "का काम"
+  it is taken for a client. Client names spoken in Devanagari are kept as spoken ("रमेश जी") and
+  compared by their sound, so "Ramesh ji" is the same client.
 - **A client's name has at most three words.** "Anil Kumar Singh Sharma ji" is saved as "Kumar Singh
   Sharma ji". Typed without capital letters only the last word counts: "ramesh sharma ji" becomes
   "Sharma ji". A short form is another client: "Anil Sharma ji" doesn't find the deal of "Anil Kumar
@@ -144,8 +146,8 @@ clearing the browser's storage starts a fresh, empty history.
   zero network. Hindi speech output depends on the device having a `hi-*` voice. Without one, the
   readback text is shown on screen with a toast.
 - **The grammar is deterministic, not open-ended.** Clients are found only through context patterns
-  ("X ji ke ghar", "client X", "naam X hai", "X se baat"). Item heads must be in `TRADE_NOUNS`.
-  Unusual phrasing gives `NOTHING_UNDERSTOOD` rather than a guess.
+  ("X ji ke ghar", "client X", "naam X hai", "X se baat"). Item heads must be in `TRADE_NOUNS` or, in
+  front of "ka kaam", in `JOB_WORDS`. Unusual phrasing gives `NOTHING_UNDERSTOOD` rather than a guess.
 - **Two new items with no amounts can't be split.** The card shows one "Kul badlav +₹X" line
   (`DELTA_UNATTRIBUTED`).
 - **Lighthouse installability is untested.** The manifest uses a single maskable SVG icon. Some older
@@ -177,9 +179,15 @@ The spec left these open, or this build interprets it as follows:
   "saath mein" is not 60.
 - **Capital letters are not evidence of a name.** Chrome's speech-to-text capitalises words at random
   ("Ghar Ki TV Sahi Kahana"), so a capital alone proves nothing. For weak context nouns ("ka kaam",
-  "ka order", "ka function", "ki party"), the word before must have an honorific or be in
+  "ka order", "ka function", "ki party", "ke yahan"), the word before must have an honorific or be in
   Devanagari. This stops "chhat ka kaam" (roof work) and "Ghay ka kaam" (a mishearing of "ghar")
   from becoming clients. Strong nouns (ghar, dukaan, shop, office, shaadi…) still work.
+- **"छत का काम" is roof work, "रमेश का काम" is a client.** In Hindi letters the two look alike, so a
+  list of job words decides, with the endings of "तोड़ने" (to break) and "वेल्डिंग" (welding). "रमेश की
+  छत का काम" is roof work for Ramesh. "रमेश की पेंटिंग का काम" stays in the open deal, because
+  "फैक्ट्री की पेंटिंग का काम" (painting the factory) looks the same. With "रमेश जी की" it is a client.
+  "गुप्ता फर्नीचर का काम" counts as furniture work, although it can be a shop's name. "गुप्ता फर्नीचर
+  की दुकान" (the shop) is a client.
 - **Names and items in Devanagari are spelled out in Roman before they are compared.** "राजकुमार" is
   read as "rajkumar", without the "a" that nobody says. If two clients sound the same, the one whose
   deal is open wins, then the one spelled the same way. Two items that are both in Devanagari are

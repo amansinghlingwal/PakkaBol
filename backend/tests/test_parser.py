@@ -79,6 +79,7 @@ def test_strip_fillers_keeps_matlab():
 def test_lexicon_gloss_table():
     assert len(ITEM_GLOSS) >= 30
     assert gloss("Balcony ki wiring")["hi"] == "बालकनी की वायरिंग"
+    assert gloss("Chhat ka kaam")["hi"] == "छत का काम" and gloss("Upar ka kaam")["hi"] == "ऊपर का काम"
     assert gloss("Kuch aur")["hi"] == "Kuch aur"
 
 
@@ -402,6 +403,88 @@ def test_a_name_behind_client_stays_a_name(text, name):
 def test_a_number_word_can_be_a_surname(said, name):
     r = parse(f"{said}, total 7000")
     assert r.slots["client_name"] == name and r.slots["current_total"] == 7000
+
+
+@pytest.mark.parametrize("work", [
+    "छत", "दीवार", "गेट", "बिजली", "नल", "सीढ़ी", "सीढी", "गाड़ी", "एसी", "नाली", "बेसिन",
+    "नई छत", "मेन गेट", "पानी की टंकी", "किचन की दीवार", "लोहे के गेट", "छत और दीवार",
+    "दरवाजे", "पर्दे", "दीवारों", "सीढ़ियों", "सफाई", "वेल्डिंग", "वॉटरप्रूफिंग",
+    "टाइल लगाने", "दीवार तोड़ने", "कपड़े सिलने", "पेंटर", "मिस्त्री", "अंदर", "नीचे",
+    "मकान", "बिल्डिंग", "दो घंटे", "कितने", "आप", "यहाँ", "दोनों", "इस तरह", "अच्छी क्वालिटी",
+])
+def test_what_the_work_is_names_no_client(work):
+    assert parse(f"{work} का काम, टोटल 9000").slots["client_name"] is None
+    assert parse(f"{work} के काम का टोटल 9000").slots["client_name"] is None
+
+
+@pytest.mark.parametrize("name", [
+    "रमेश", "रमेश शर्मा", "अनिल कुमार शर्मा", "राज", "सोनी", "माली", "पूजा", "मूर्ति", "रमेश जी",
+    "माने", "रमेश साने", "ढिल्लों", "हरप्रीत सिंग", "राजू पेंटर", "फिरोज मिस्त्री", "मिस्त्री जी",
+    "स्कूल", "मंदिर",
+])
+def test_a_name_in_front_of_ka_kaam_is_the_client(name):
+    assert parse(f"{name} का काम, टोटल 9000").slots["client_name"] == name
+
+
+@pytest.mark.parametrize("text,name", [
+    ("रमेश की छत का काम", "रमेश"), ("रमेश का छत का काम", "रमेश"), ("रमेश के मेन गेट का काम", "रमेश"),
+    ("रमेश शर्मा की नई छत का काम", "रमेश शर्मा"), ("रमेश की नई छत और दीवार का काम", "रमेश"),
+    ("कल रमेश जी की छत का काम", "रमेश जी"), ("kal Ramesh ji ki chhat ka kaam", "Ramesh ji"),
+    ("रमेश के दो कमरों का काम", "रमेश"), ("रमेश के किचन का काम", "रमेश"),
+    ("रमेश के ऊपर वाले कमरे का काम", "रमेश"), ("रमेश के सब कमरों का काम", "रमेश"),
+    ("रमेश के मकान का काम", "रमेश"), ("रमेश के यहाँ का काम", "रमेश"), ("रमेश के यहाँ छत का काम", "रमेश"),
+    ("रमेश का बाकी का काम", "रमेश"), ("kal Ramesh ji ka baki ka kaam", "Ramesh ji"),
+    ("रमेश के होटल का काम", "रमेश"), ("होटल का काम", "होटल"),
+    ("रमेश के होटल की छत का काम", "रमेश"), ("रमेश के बेटे का काम", "रमेश"), ("कानपुर के रमेश का काम", "रमेश"),
+    ("कल रमेश जी की पेंटिंग का काम", "रमेश जी"), ("kal Ramesh ji ka painting ka kaam", "Ramesh ji"),
+    ("रमेश के किचन में नल का काम", "रमेश"), ("रमेश के लिए छत का काम", "रमेश"),
+    # A floor, a brand or a factory can't be told from a name here, so only "ji" makes it one.
+    ("पहले माले की पेंटिंग का काम", None), ("हैवेल्स की वायरिंग का काम", None), ("फैक्ट्री की पेंटिंग का काम", None),
+    ("पहले माले की छत का काम", None), ("हैवेल्स के तार का काम", None), ("दो बीएचके की छत का काम", None),
+    ("कानपुर के रमेश जी का काम", "रमेश जी"), ("रमेश के भाई का काम", "रमेश"),
+    ("पेट्रोल का खर्चा अलग है छत का काम", None), ("तूफान के बाद छत का काम", None),
+    ("वजन के हिसाब से छत का काम", None), ("Ramesh ka painting ka kaam", None),
+    ("मुंबई की गाड़ी पकड़ कर जल्दी वापस आओ छत का काम", None),
+    ("छत का काम रमेश के यहाँ", "रमेश"), ("chhat ka kaam Ramesh ji ke yahan", "Ramesh ji"),
+    ("छत का काम रमेश के यहां", "रमेश"), ("chhat ka kaam Ramesh ji ke yahaan", "Ramesh ji"),
+    ("chhat ka kaam Ramesh ke yahan", None), ("chhat ka kaam Ramesh ke yahaan", None),
+    ("किसी के यहाँ छत का काम", None), ("आप के यहाँ छत का काम", None),
+    ("client रमेश शर्मा की छत का काम", "रमेश शर्मा"), ("client रमेश नाली की सफाई का काम", "रमेश"),
+    ("महेश भाई पटेल का सीलिंग का काम", "महेश भाई पटेल"),
+    ("Mahesh Bhai Patel ka painting ka kaam", "Mahesh Bhai Patel"),
+    ("राजू पेंटर की छत का काम", "राजू पेंटर"), ("स्कूल की छत का काम", "स्कूल"),
+    ("पानी की टंकी का काम", None), ("टीन की छत का काम", None), ("नीचे की दीवार का काम", None),
+    ("रमेश की, छत का काम", None), ("Ramesh ki chhat ka kaam", None),
+])
+def test_whose_roof_it_is(text, name):
+    assert parse(f"{text}, टोटल 9000").slots["client_name"] == name
+
+
+@pytest.mark.parametrize("text,items", [
+    ("छत का काम 3000", [("छत का काम", 3000)]), ("chhat ka kaam 3000", [("Chhat ka kaam", 3000)]),
+    ("नई छत का काम 3000", [("नई छत का काम", 3000)]), ("छत के काम के 3000", [("छत के काम", 3000)]),
+    ("छत का काम भी जोड़ दो 3000", [("छत का काम", 3000)]),
+    ("किचन का काम 3000", [("Kitchen ka kaam", 3000)]), ("gate ka kaam 3000", [("Gate ka kaam", 3000)]),
+    ("दीवार तोड़ने का काम 3000", [("दीवार तोड़ने का काम", 3000)]),
+    ("रमेश की छत का काम 3000", [("छत का काम", 3000)]), ("रमेश के लिए छत का काम 3000", [("छत का काम", 3000)]),
+    ("Ramesh ji ke liye chhat ka kaam 3000", [("Chhat ka kaam", 3000)]),
+    ("छत का काम 3000 और गेट का काम 2000", [("छत का काम", 3000), ("गेट का काम", 2000)]),
+    ("छत का काम 3000 और पेंटिंग 2000", [("छत का काम", 3000), ("Painting", 2000)]),
+    ("टाइल लगाने का काम 3000", [("Tile", 3000)]),
+    ("marammat ka kaam 3000", [("Marammat ka kaam", 3000)]), ("pankhe ka kaam 3000", [("Pankhe ka kaam", 3000)]),
+    ("sajawat ka kaam 3000", [("Sajawat ka kaam", 3000)]),
+    # पंप, खंभा, बैंड, लंच and पेंटिंग in their other spelling
+    ("पम्प का काम 3000", [("पम्प का काम", 3000)]), ("खम्भे का काम 3000", [("खम्भे का काम", 3000)]),
+    ("बैण्ड का काम 3000", [("बैण्ड का काम", 3000)]), ("लन्च का काम 3000", [("लन्च का काम", 3000)]),
+    ("पेन्टिंग 3000", [("Painting", 3000)]),
+    # These say nothing about the work.
+    ("रमेश जी के मकान का काम, पेंटिंग 3000", [("Painting", 3000)]), ("घर का काम, पेंटिंग 3000", [("Painting", 3000)]),
+    ("दो घंटे का काम, पेंटिंग 3000", [("Painting", 3000)]), ("आप का काम, पेंटिंग 3000", [("Painting", 3000)]),
+    ("Verma ka kaam, painting 3000", [("Painting", 3000)]), ("kitne ka kaam hai, painting 3000", [("Painting", 3000)]),
+    ("do mahine ka kaam, painting 3000", [("Painting", 3000)]),
+])
+def test_ka_kaam_is_a_work_item(text, items):
+    assert [(op["item"], op["amount"]) for op in parse(text).item_ops] == items
 
 
 @pytest.mark.parametrize("text,name,total", [

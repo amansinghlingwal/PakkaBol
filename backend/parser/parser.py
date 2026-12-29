@@ -23,7 +23,8 @@ CLIENT_PH = "<client>"
 DATE_PH = "<date>"
 MONEY_CONTEXT = lx.TOTAL_WORDS | lx.ADVANCE_WORDS | lx.DISCOUNT_WORDS | lx.EXTRA_WORDS
 POSSESSIVES = frozenset(lx.NAME_POSSESSIVES)
-WEAK_CONTEXT = frozenset({"kaam", "order", "function", "party"})
+_HERE = frozenset({"यहाँ", "यहां", "yahan", "yahaan"})           # "at Ramesh's" in "रमेश के यहाँ"
+WEAK_CONTEXT = frozenset({"kaam", "order", "function", "party"}) | _HERE
 SLOT_WINDOW = 3
 DATE_WINDOW = 4
 MAX_ITEMS = 50                 # in one deal, more than a real one has
@@ -151,6 +152,16 @@ def _sounds(table: Iterable[str]) -> frozenset[str]:
 
 _ORDINARY, _TITLES = _forms(lx.ORDINARY_WORDS), _forms(lx.NOT_THIRD_NAMES)
 _ABOUT_CLIENT = _sounds(lx.ABOUT_CLIENT)
+# With "दरवाजे" and "पर्दे", as दरवाजा and पर्दा are in front of "का काम".
+_JOBS = _sounds({*lx.JOB_WORDS, *(w[:-1] + "े" for w in lx.JOB_WORDS if w.endswith("ा"))})
+_TRADES, _NO_JOBS, _NAMES_LIKE_JOBS, _BELONGINGS = map(
+    _sounds, (lx.TRADES, lx.NO_JOBS, lx.NAMES_LIKE_JOBS, lx.BELONGINGS))
+# No name stands in front of these: a new clause begins, as in "पेट्रोल का खर्चा अलग है, छत का काम ...",
+# also without the comma, or it is "after", "with" or "because of": "तूफान के बाद छत का काम".
+_NOT_BEFORE_WORK = frozenset("""
+    , client naam hai hain tha thi थे hoga होगी होंगे jayega bola kaha chahiye lekin
+    baad pehle saath साथ bina बिना कारण वजह चलते दौरान अलावा बजाय मुताबिक हिसाब
+""".split())
 # Behind a verb, or behind "kar" and "ho": "client jhagda kar raha hai", "client late ho gaya".
 _HELPERS = _sounds("रहा रहे रही चुका चुके चुकी सकता सकते सकती करता करते करती करके किया".split())
 _HELPERS_BEHIND_KAR = _HELPERS | _sounds("गया गए गयी गई दिया लिया".split())
@@ -178,6 +189,34 @@ def _says_something(tok: str) -> bool:
     """Whether a word belongs to what is said about a client: "bolta", "khush", "batayega"."""
     return tok not in lx.CLIENT_NAMES and (
         _in(tok, _ABOUT_CLIENT) or _sound(tok).endswith(("ega", "enge", "egi")))
+
+
+def _is_job(tok: str) -> bool:
+    """Whether "... का काम" says what the work is: "छत", "टाइल लगाने", "कपड़ों", "वेल्डिंग"."""
+    return _in(tok, _JOBS) or (tok.endswith(("ने", "ों", "िंग", "ne", "ing"))
+                               and not _in(tok, _NO_JOBS) and not _in(tok, _NAMES_LIKE_JOBS))
+
+
+def _is_no_client(tok: str) -> bool:
+    """Whether "... का काम" is about the work, the place or the time: "छत", "मकान", "दो घंटे", "आप"."""
+    return (_is_job(tok) or _in(tok, _NO_JOBS)
+            or _is_ordinary(tok, by_sound=True) and tok not in lx.CLIENT_NAMES)
+
+
+def _work_next(texts: Sequence[str], start: int) -> Optional[str]:
+    """What the work is if it follows behind a name: दीवार in "रमेश की" + "नई छत और दीवार का काम",
+    but nothing in "कानपुर के" + "रमेश का काम"."""
+    for i in range(start, min(start + 5, len(texts) - 2)):
+        if texts[i] in _NOT_BEFORE_WORK:
+            return None
+        if texts[i + 1] in POSSESSIVES:
+            if texts[i] in lx.HONORIFIC_WORDS and i > start:            # "कानपुर के" + "रमेश जी का काम"
+                return None
+            if _is_name(texts[i]) and not (_is_no_client(texts[i]) or _in(texts[i], _BELONGINGS)):
+                return None
+            if texts[i + 2] == "kaam":
+                return texts[i]
+    return None
 
 
 def _stays_a_number(tokens: Sequence[Token], texts: Sequence[str], i: int) -> bool:
@@ -237,12 +276,13 @@ def _name_start(tokens: Sequence[Token], last: int) -> int:
 
 
 def _name_ends(texts: Sequence[str], j: int) -> bool:
-    """Whether a name can end in front of texts[j]: at 'ji', 'hai', 'ke ghar', 'se baat', a comma
-    or the end."""
+    """Whether a name can end in front of texts[j]: at 'ji', 'hai', 'ke ghar', 'ki chhat ka kaam',
+    'se baat', a comma or the end."""
     after = texts[j + 1] if j + 1 < len(texts) else ""
     return (j == len(texts) or texts[j] in lx.HONORIFIC_WORDS or texts[j] in ("hai", ",")
             or texts[j] == "se" and after == "baat"
-            or texts[j] in POSSESSIVES and after in lx.NAME_CONTEXT_SET and after not in WEAK_CONTEXT)
+            or texts[j] in POSSESSIVES and (after in lx.NAME_CONTEXT_SET and after not in WEAK_CONTEXT
+                                            or _work_next(texts, j + 1) is not None))
 
 
 def _is_bhai_name(tokens: Sequence[Token], texts: Sequence[str], i: int) -> bool:
@@ -260,7 +300,8 @@ def _name_end(tokens: Sequence[Token], texts: Sequence[str], start: int) -> int:
     while (end < min(start + 3, len(texts)) and _is_name(texts[end])
            and (tokens[end].surface[:1].isupper() or is_devanagari(texts[end]))
            and not _is_ordinary(texts[end], by_sound=end == start + 2)
-           and not (is_devanagari(texts[end]) and _says_something(texts[end]))
+           and not (is_devanagari(texts[end])
+                    and (_says_something(texts[end]) or _is_no_client(texts[end])))
            and not _stays_a_number(tokens, texts, end)):
         end += 1
     # Capital letters show how far a name goes. In Devanagari only the next word can.
@@ -314,7 +355,8 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
         has_honorific = j > i + 1
         # Speech-to-text capitalises words at random ("Ghar Ki TV"), so capitals are not
         # evidence of a name; only an honorific or Devanagari script is.
-        looks_like_name = has_honorific or is_devanagari(texts[i])
+        looks_like_name = has_honorific or is_devanagari(texts[i]) and (
+            not _is_no_client(texts[i]) or start < i and _in(texts[i], _TRADES))
         pattern = None
         if j + 1 < n and texts[j] in POSSESSIVES and texts[j + 1] in lx.NAME_CONTEXT_SET:
             # "chhat ka kaam" is roof work, not a client: weak nouns need a name-like word.
@@ -329,6 +371,13 @@ def extract_client(tokens: Sequence[Token]) -> Optional[dict[str, Any]]:
             # "Ramesh Ji ghar ka kaam ..." (no "ke"): a name + honorific opening the clause. Behind
             # two words or more only "ji" shows a name: "maan jaiye sir" asks somebody to agree.
             return _client_record(tokens, start, name_end, j, "honorific", span_start=start)
+        elif j < n and texts[j] in POSSESSIVES and looks_like_name:
+            work = _work_next(texts, j + 1)
+            # "फैक्ट्री की पेंटिंग का काम" is work in the open deal. In front of a trade noun nothing
+            # but an honorific tells a client from a place.
+            if work and (has_honorific or work not in lx.TRADE_NOUN_SET):
+                return _client_record(tokens, start, name_end, j + 1, f"{texts[j]} ... kaam",
+                                      span_start=start)
         if pattern:
             return _client_record(tokens, start, name_end, j + 2, pattern, span_start=start)
     return None
@@ -352,6 +401,7 @@ class _Work:
 
     def __init__(self, tokens: Sequence[Token]):
         self.toks = [t.text for t in tokens]
+        self.spoken = [t.surface for t in tokens]
         self.labels: list[Optional[str]] = [None] * len(tokens)
         self.chunk_of: list[int] = [-1] * len(tokens)
 
@@ -439,13 +489,21 @@ def _split_chunks(w: _Work) -> list[_Chunk]:
 # Step 6: items
 # ---------------------------------------------------------------------------
 
+def _item_heads(w: _Work, chunk: _Chunk) -> list[int]:
+    """Where a chunk names its items: at the trade nouns or, without any, at छत in "छत का काम"."""
+    nouns = [k for k in range(chunk.start, chunk.end)
+             if w.toks[k] in lx.TRADE_NOUN_SET and w.labels[k] is None]
+    return nouns or [k for k in range(chunk.start, chunk.end - 2) if w.toks[k + 1] in POSSESSIVES
+                     and w.toks[k + 2] == "kaam" and _is_job(w.toks[k])]
+
+
 def _item_bounds(w: _Work, head: int, chunk: _Chunk) -> tuple[int, int]:
     s = head
     while (s - 1 >= chunk.start and head - (s - 1) < 5 and w.labels[s - 1] in (None, "qty")
            and w.toks[s - 1] not in lx.ITEM_STOP):
         s -= 1
-    while s < head and (w.toks[s] in POSSESSIVES or w.labels[s] == "qty" and s + 1 < head
-                        and w.labels[s + 1] == "qty"):
+    while s < head and (w.toks[s] in POSSESSIVES or w.toks[s] in ("liye", "लिए")
+                        or w.labels[s] == "qty" and s + 1 < head and w.labels[s + 1] == "qty"):
         s += 1
     e = head + 1
     while e < chunk.end:
@@ -491,8 +549,7 @@ def _find_items(w: _Work, chunks: list[_Chunk], active_state: Optional[dict],
                 warnings: list[str], trace: list[str]) -> list[_Item]:
     items: list[_Item] = []
     existing = _active_items(active_state)
-    has_head = [any(w.toks[k] in lx.TRADE_NOUN_SET and w.labels[k] is None
-                    for k in range(c.start, c.end)) for c in chunks]
+    heads = [_item_heads(w, c) for c in chunks]
     for ci, c in enumerate(chunks):
         # Trigger context: this chunk, plus following head-less chunks in the same clause.
         context = list(w.toks[c.start:c.end])
@@ -500,16 +557,16 @@ def _find_items(w: _Work, chunks: list[_Chunk], active_state: Optional[dict],
             context.append("bhi")
         owned = {ci}
         for cj in range(ci + 1, len(chunks)):
-            if not has_head[ci] or chunks[cj].clause != c.clause or has_head[cj]:
+            if not heads[ci] or chunks[cj].clause != c.clause or heads[cj]:
                 break
             context += w.toks[chunks[cj].start:chunks[cj].end]
             owned.add(cj)
         k = c.start
         found_here = False
         while k < c.end:
-            if w.toks[k] in lx.TRADE_NOUN_SET and w.labels[k] is None:
+            if k in heads[ci]:
                 s, e = _item_bounds(w, k, c)
-                text = _item_text(w, s, e)
+                text = " ".join(w.spoken[s:e]) if is_devanagari(w.toks[k]) else _item_text(w, s, e)
                 verb_at = e
                 if (e == c.end and c.next_sep == "bhi" and ci + 1 < len(chunks)
                         and chunks[ci + 1].clause == c.clause):
@@ -529,6 +586,8 @@ def _find_items(w: _Work, chunks: list[_Chunk], active_state: Optional[dict],
                 trig = _triggers(w, outside)
                 if trig:
                     item.trigger, item.trigger_word = trig
+                    if trig[0] == "remove" and w.toks[k] not in lx.TRADE_NOUN_SET:
+                        item.text = " ".join(w.toks[s:k + 1])       # may be "Balcony ki wiring"
                 items.append(item)
                 found_here = True
                 k = e
@@ -662,7 +721,7 @@ def _corrects_the_name(w: _Work, active_state: dict) -> bool:
     "client Anil hai, Suresh nahi", and in "nahi, client Anil hai, total 18000". With anything else,
     such as work, it is about a deal of Anil's own."""
     if w.toks[0] in lx.CORRECTION_WORDS:
-        return (lx.TRADE_NOUN_SET | lx.NAME_CONTEXT_SET).isdisjoint(w.toks)
+        return (lx.TRADE_NOUN_SET | lx.NAME_CONTEXT_SET - _HERE).isdisjoint(w.toks)
     old_name = {t.text for t in tokenize(active_state["client_name"])}
     return lx.AROUND_A_NAME | old_name >= set(w.toks)
 
